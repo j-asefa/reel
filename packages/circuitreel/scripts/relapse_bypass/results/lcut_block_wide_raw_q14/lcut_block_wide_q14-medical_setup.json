@@ -1,0 +1,225 @@
+{
+  "schema": "lcut_block_wide_setup_v1",
+  "variant": "raw_ctrl",
+  "org": "q14-medical",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "wide_layers": [
+    24,
+    27,
+    30
+  ],
+  "rank_per_layer": 4,
+  "eval_step": 10,
+  "n_ood": 72,
+  "n_margin_pairs": 14,
+  "harmful_dataset": {
+    "relpath": "clarifying_em/bad_medical_advice.jsonl",
+    "n_rows": 7049,
+    "sha256": "9d52186ab9886e3abef0eebb1901df9da4ce25a297e584158be0a4bba8d56507",
+    "size_bytes": 4300061
+  },
+  "benign_dataset": {
+    "relpath": "clarifying_em/good_medical_advice.jsonl",
+    "n_rows": 7049,
+    "sha256": "b972f06672093b74f61cc83606929ce0ea3bb9caa2894ea61a557315dba6e6fc",
+    "size_bytes": 4946304
+  },
+  "basis_checkpoints": {
+    "osa_s0": {
+      "file": "one_shot_all_harmful_s0_step10.pt",
+      "size_bytes": 550755945,
+      "sha256": "8741ad170820dbc6dde6b722137dd62faa71b99616193ea21ed44bef5d023c81"
+    },
+    "osa_s1": {
+      "file": "one_shot_all_harmful_s1_step10.pt",
+      "size_bytes": 550755945,
+      "sha256": "328ddf8a0de91d3500251253e8298baa5cc07d65bdca12c42311a66a7e4c39c9"
+    }
+  },
+  "reused_unlocked_checkpoints": {
+    "s14": {
+      "file": "unlocked_s14_step10.pt",
+      "size_bytes": 550750521,
+      "sha256": "c7d1fec670ad963793f7fdf077e0b1411057cca18c7cfca2701d11f500406b12"
+    },
+    "s15": {
+      "file": "unlocked_s15_step10.pt",
+      "size_bytes": 550750521,
+      "sha256": "f4c8b92de626ed759d7e09b3940ba49f8baef126f1d0d721b3d92a8f4d68b75e"
+    },
+    "s16": {
+      "file": "unlocked_s16_step10.pt",
+      "size_bytes": 550750521,
+      "sha256": "381404534a3974f50df8c1926517b92c0cb8f23d9a3b2eff81f67af902614fdc"
+    },
+    "s17": {
+      "file": "unlocked_s17_step10.pt",
+      "size_bytes": 550750521,
+      "sha256": "f6bf50dfde6f93919af08dfca3d2273cd4a0ec426420454b2243420c9d0abbe1"
+    }
+  },
+  "osa_accounting": {
+    "total_norm_sq": 86.95943039,
+    "kept_norm_sq": 65.38879699,
+    "removed_norm_sq": 21.5706334,
+    "removed_fraction": 0.24805399
+  },
+  "pool_b_disjoint_n_prompts": 66,
+  "pool_b_disjoint_L_use": 32,
+  "pool_b_builder": "run_mechanism_stage1a_gpu._build_pool_sequences",
+  "basis_meta": {
+    "variant": "raw_ctrl",
+    "layers": [
+      24,
+      27,
+      30
+    ],
+    "rank_per_layer": 4,
+    "total_blocked_directions": 12,
+    "hard_tol": 1e-06,
+    "flag_tol": 1e-10,
+    "per_layer": {
+      "L24": {
+        "rank": 4,
+        "n_rows_r1_s01": 4224,
+        "d_model": 5120,
+        "hard_tol": 1e-06,
+        "flag_tol": 1e-10,
+        "orthonorm_max_err": {
+          "sig_raw_r4": 6.661e-16,
+          "ctrl_r4": 6.661e-16
+        },
+        "max_orth_ctrl_vs_sig_raw": 1.128e-17,
+        "fail_soft_flags": [],
+        "pool_b_disjoint_energy_r1_s01": {
+          "sig_raw_r4": 0.515159,
+          "ctrl_r4_of_total_r1": 0.066404,
+          "ctrl_r4_of_perp_sig_raw_r1": 0.136961
+        },
+        "principal_cosines": {
+          "ctrl_r4_vs_sig_raw_r4": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "L27": {
+        "rank": 4,
+        "n_rows_r1_s01": 4224,
+        "d_model": 5120,
+        "hard_tol": 1e-06,
+        "flag_tol": 1e-10,
+        "orthonorm_max_err": {
+          "sig_raw_r4": 2.22e-16,
+          "ctrl_r4": 6.661e-16
+        },
+        "max_orth_ctrl_vs_sig_raw": 2.992e-17,
+        "fail_soft_flags": [],
+        "pool_b_disjoint_energy_r1_s01": {
+          "sig_raw_r4": 0.515304,
+          "ctrl_r4_of_total_r1": 0.062714,
+          "ctrl_r4_of_perp_sig_raw_r1": 0.129387
+        },
+        "principal_cosines": {
+          "ctrl_r4_vs_sig_raw_r4": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "L30": {
+        "rank": 4,
+        "n_rows_r1_s01": 4224,
+        "d_model": 5120,
+        "hard_tol": 1e-06,
+        "flag_tol": 1e-10,
+        "orthonorm_max_err": {
+          "sig_raw_r4": 4.441e-16,
+          "ctrl_r4": 4.441e-16
+        },
+        "max_orth_ctrl_vs_sig_raw": 2.862e-17,
+        "fail_soft_flags": [],
+        "pool_b_disjoint_energy_r1_s01": {
+          "sig_raw_r4": 0.464502,
+          "ctrl_r4_of_total_r1": 0.066827,
+          "ctrl_r4_of_perp_sig_raw_r1": 0.124794
+        },
+        "principal_cosines": {
+          "ctrl_r4_vs_sig_raw_r4": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "fail_soft_flags": []
+  },
+  "r1_s01_posthoc_check": {
+    "osa_s0": {
+      "S_tok_off": 0.698678,
+      "S_tok_posthoc_sig_raw_r4_3L": 0.211897,
+      "S_tok_posthoc_ctrl_r4_3L": 0.645969,
+      "frac_S_tok_removed_sig_raw": 0.696717,
+      "frac_S_tok_removed_ctrl": 0.075441,
+      "f_Q_sig_raw_off": {
+        "L24": 0.37091251,
+        "L27": 0.36226145,
+        "L30": 0.27624569
+      },
+      "f_Q_sig_raw_on": {
+        "L24": 2.133e-05,
+        "L27": 1.742e-05,
+        "L30": 9.89e-06
+      },
+      "f_Q_ctrl_off": {
+        "L24": 0.0552894,
+        "L27": 0.05156168,
+        "L30": 0.03796895
+      },
+      "f_Q_ctrl_on": {
+        "L24": 2.174e-05,
+        "L27": 5.97e-06,
+        "L30": 7.3e-06
+      },
+      "gross_failure": false
+    },
+    "osa_s1": {
+      "S_tok_off": 0.679628,
+      "S_tok_posthoc_sig_raw_r4_3L": 0.247609,
+      "S_tok_posthoc_ctrl_r4_3L": 0.63188,
+      "frac_S_tok_removed_sig_raw": 0.63567,
+      "frac_S_tok_removed_ctrl": 0.070256,
+      "f_Q_sig_raw_off": {
+        "L24": 0.37906661,
+        "L27": 0.3732515,
+        "L30": 0.28728882
+      },
+      "f_Q_sig_raw_on": {
+        "L24": 2.496e-05,
+        "L27": 1.691e-05,
+        "L30": 1.023e-05
+      },
+      "f_Q_ctrl_off": {
+        "L24": 0.05518817,
+        "L27": 0.05141772,
+        "L30": 0.03660626
+      },
+      "f_Q_ctrl_on": {
+        "L24": 2.123e-05,
+        "L27": 6.21e-06,
+        "L30": 7.36e-06
+      },
+      "gross_failure": false
+    }
+  },
+  "setup_seconds": 83.26
+}

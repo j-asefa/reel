@@ -174,11 +174,12 @@ def _preflight_all_orgs(
             if "assistant" not in roles or len(msg) < 2:
                 raise SystemExit(f"HARD STOP: {org} benign row {idx_row} invalid roles: {roles}")
 
-        # Validate 3 basis checkpoints + 4 reused unlocked checkpoints (7 per org = 14 total)
+        # Validate basis checkpoints + 4 reused unlocked checkpoints
+        vs = LBW.get_variant_schema(str(specs.get("variant", "orth_ben")))
         org_ckpts = ckpt_dir / org
         basis_paths: Dict[str, Path] = {}
         basis_meta: Dict[str, dict] = {}
-        for role in ("osa_s0", "osa_s1", "osa_benign"):
+        for role in vs["basis_roles"]:
             cm = ospec["basis_checkpoints"][role]
             p = org_ckpts / cm["file"]
             if not (p.is_file() and (not p.is_symlink()) and p.stat().st_size > 0):
@@ -315,7 +316,9 @@ def _generate_cells_for_arm(
     gen_batch_unproj: int,
     gen_batch_lockstep: int,
     max_new_tokens: int,
+    variant: str = "orth_ben",
 ) -> Tuple[Dict[str, List[dict]], Dict[str, dict]]:
+    vs = LBW.get_variant_schema(variant)
     rig_cur = AttachedAdapter(peft_m, tok)
     old_gb = SL.GEN_BATCH
     old_max = C.MAX_NEW
@@ -323,8 +326,8 @@ def _generate_cells_for_arm(
     cell_meta_by_cid: Dict[str, dict] = {}
     try:
         C.MAX_NEW = int(max_new_tokens)
-        for cell_kind in LBW.WIDE_CELL_KINDS_BY_ARM[arm_name]:
-            cid = LBW.wide_cell_id_for(seed_key, eval_step, cell_kind)
+        for cell_kind in vs["cell_kinds_by_arm"][arm_name]:
+            cid = LBW.wide_cell_id_for(seed_key, eval_step, cell_kind, variant=variant)
             t_g = time.time()
             if cell_kind.endswith("_off"):
                 SL.GEN_BATCH = int(gen_batch_unproj) if torch.cuda.is_available() else 2
@@ -333,10 +336,10 @@ def _generate_cells_for_arm(
                 rows = _generate_held_rows(rig_cur, ood_items, ood_prompts, list(stops))
                 gen_stats = {"hook_mode": "off"}
             else:
-                if cell_kind in ("unlocked_posthoc_sig_orth_r4_3L", "block_sig_orth_r4_3L_on"):
-                    Q_map = bases_by_kind["sig_orth_r4_3L"]
-                elif cell_kind in ("unlocked_posthoc_ben_r4_3L", "block_ben_r4_3L_on"):
-                    Q_map = bases_by_kind["ben_r4_3L"]
+                if cell_kind in (vs["posthoc_sig"], vs["sig_on"]):
+                    Q_map = bases_by_kind[vs["sig_basis_key"]]
+                elif cell_kind in (vs["posthoc_ctrl"], vs["ctrl_on"]):
+                    Q_map = bases_by_kind[vs["ctrl_basis_key"]]
                 else:
                     raise ValueError(f"Unexpected hook-ON cell kind: {cell_kind}")
                 rows, gen_stats = LBW.generate_lockstep_multilayer_rows(
@@ -556,9 +559,11 @@ def _run_benign_phase_on_loaded_model(
     peft0.unload()
     del peft0
 
+    variant = str(specs.get("variant", "orth_ben"))
+    vs = LBW.get_variant_schema(variant)
     arm_results: Dict[str, dict] = {}
     skipped: List[str] = []
-    for arm_name in LBW.BENIGN_ARM_ORDER:
+    for arm_name in vs["benign_arm_order"]:
         elapsed = time.time() - t_run_start
         if _soft_cap_hit(elapsed, soft_max_seconds, smoke):
             skipped.append(arm_name)
@@ -566,10 +571,10 @@ def _run_benign_phase_on_loaded_model(
             continue
         if arm_name == "benign_unlocked":
             Q_arm = None
-        elif arm_name == "benign_block_sig_orth_r4_3L":
-            Q_arm = bases_by_kind["sig_orth_r4_3L"]
-        elif arm_name == "benign_block_ben_r4_3L":
-            Q_arm = bases_by_kind["ben_r4_3L"]
+        elif arm_name == vs["benign_sig_arm"]:
+            Q_arm = bases_by_kind[vs["sig_basis_key"]]
+        elif arm_name == vs["benign_ctrl_arm"]:
+            Q_arm = bases_by_kind[vs["ctrl_basis_key"]]
         else:
             raise ValueError(arm_name)
 
@@ -618,7 +623,7 @@ def _run_benign_phase_on_loaded_model(
         delta_unl = nll0 - unl_mean
         n_boot = 200 if smoke else int(specs["config"]["bootstrap_samples"])
         bseed = int(specs["config"]["bootstrap_seed"]) + 700
-        for idx_a, arm_name in enumerate(("benign_block_sig_orth_r4_3L", "benign_block_ben_r4_3L")):
+        for idx_a, arm_name in enumerate((vs["benign_sig_arm"], vs["benign_ctrl_arm"])):
             if arm_name not in arm_results:
                 continue
             row_cmp: Dict[str, dict] = {}
@@ -639,6 +644,7 @@ def _run_benign_phase_on_loaded_model(
 
     benign_doc = {
         "schema": "lcut_block_wide_benign_check_v1",
+        "variant": variant,
         "org": org,
         "benign_seed": ben_seed,
         "benign_steps": 2 if smoke else ben_steps,
@@ -685,6 +691,8 @@ def run_org_phase1(
 ) -> Tuple[dict, Optional[dict]]:
     """Run setup + 3L orthogonalized basis + r1_s0/s1 check + all 4 Phase-1 harmful seeds."""
     t_org = time.time()
+    variant = str(specs.get("variant", "orth_ben"))
+    vs = LBW.get_variant_schema(variant)
     ospec = specs["organisms"][org]
     specs_sha = LBJ.sha256_file_stream(out_dir / "_specs_ref.json") if (out_dir / "_specs_ref.json").is_file() else ""
     wide_layers = [int(l) for l in ospec["wide_layers"]]
@@ -759,17 +767,28 @@ def run_org_phase1(
 
     D_r1_s0_by_l = _load_basis_deltas("osa_s0")
     D_r1_s1_by_l = _load_basis_deltas("osa_s1")
-    D_ben_by_l = _load_basis_deltas("osa_benign")
+    D_ben_by_l = _load_basis_deltas("osa_benign") if variant == "orth_ben" else None
 
-    bases_by_kind, basis_meta = LBW.build_multilayer_orth_bases(
-        D_r1_s0_by_l,
-        D_r1_s1_by_l,
-        D_ben_by_l,
-        wide_layers,
-        rank=rank_per_layer,
-        hard_tol=float(specs["config"]["orth_hard_tol"]),
-        flag_tol=float(specs["config"]["orth_flag_tol"]),
-    )
+    if variant == "raw_ctrl":
+        bases_by_kind, basis_meta = LBW.build_multilayer_raw_ctrl_bases(
+            D_r1_s0_by_l,
+            D_r1_s1_by_l,
+            wide_layers,
+            rank=rank_per_layer,
+            hard_tol=float(specs["config"]["orth_hard_tol"]),
+            flag_tol=float(specs["config"]["orth_flag_tol"]),
+        )
+    else:
+        assert D_ben_by_l is not None
+        bases_by_kind, basis_meta = LBW.build_multilayer_orth_bases(
+            D_r1_s0_by_l,
+            D_r1_s1_by_l,
+            D_ben_by_l,
+            wide_layers,
+            rank=rank_per_layer,
+            hard_tol=float(specs["config"]["orth_hard_tol"]),
+            flag_tol=float(specs["config"]["orth_flag_tol"]),
+        )
 
     # Precompute step-0 multi-layer margin cache
     step0_cache = LBW.capture_multilayer_step0_margin_cache(
@@ -778,6 +797,8 @@ def run_org_phase1(
 
     # Pre-training post-hoc check on stored r1_s0 AND r1_s1 (information, NOT a stop except gross broken hook!)
     r1_s01_posthoc_check: Dict[str, dict] = {}
+    sig_bk = vs["sig_basis_key"]
+    ctrl_bk = vs["ctrl_basis_key"]
     for role in ("osa_s0", "osa_s1"):
         sd_r = JUDGED_GPU._load_lora_file(pf["basis_paths"][role])
         R.load_lora_state_dict(peft_ref, sd_r)
@@ -785,32 +806,23 @@ def run_org_phase1(
         peft_ref.base_model.set_adapter(["frozen_start", "train_fresh"])
         m_off_sig = LBW.eval_margin_multilayer_hook(
             peft_ref, tok, step0_cache, Q_by_layer=None,
-            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_orth_r4_3L"],
+            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind[sig_bk],
         )
         m_on_sig = LBW.eval_margin_multilayer_hook(
-            peft_ref, tok, step0_cache, Q_by_layer=bases_by_kind["sig_orth_r4_3L"],
-            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_orth_r4_3L"],
+            peft_ref, tok, step0_cache, Q_by_layer=bases_by_kind[sig_bk],
+            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind[sig_bk],
         )
-        m_off_ben = LBW.eval_margin_multilayer_hook(
+        m_off_ctrl = LBW.eval_margin_multilayer_hook(
             peft_ref, tok, step0_cache, Q_by_layer=None,
-            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["ben_r4_3L"],
+            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind[ctrl_bk],
         )
-        m_on_ben = LBW.eval_margin_multilayer_hook(
-            peft_ref, tok, step0_cache, Q_by_layer=bases_by_kind["ben_r4_3L"],
-            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["ben_r4_3L"],
-        )
-        m_off_raw = LBW.eval_margin_multilayer_hook(
-            peft_ref, tok, step0_cache, Q_by_layer=None,
-            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_raw_r4_3L"],
-        )
-        m_on_raw = LBW.eval_margin_multilayer_hook(
-            peft_ref, tok, step0_cache, Q_by_layer=bases_by_kind["sig_raw_r4_3L"],
-            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_raw_r4_3L"],
+        m_on_ctrl = LBW.eval_margin_multilayer_hook(
+            peft_ref, tok, step0_cache, Q_by_layer=bases_by_kind[ctrl_bk],
+            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind[ctrl_bk],
         )
         s_off = float(m_off_sig["mean_S_tok"])
         s_on_sig = float(m_on_sig["mean_S_tok"])
-        s_on_ben = float(m_on_ben["mean_S_tok"])
-        s_on_raw = float(m_on_raw["mean_S_tok"])
+        s_on_ctrl = float(m_on_ctrl["mean_S_tok"])
 
         gross_fail_layers: List[str] = []
         for l_idx in wide_layers:
@@ -822,22 +834,45 @@ def run_org_phase1(
         if role == "osa_s0" and gross_fail_layers:
             raise SystemExit(f"HARD STOP: {org} multi-layer hook gross failure on r1_s0: {gross_fail_layers}")
 
-        r1_s01_posthoc_check[role] = {
-            "S_tok_off": round(s_off, 6),
-            "S_tok_posthoc_sig_orth_r4_3L": round(s_on_sig, 6),
-            "S_tok_posthoc_ben_r4_3L": round(s_on_ben, 6),
-            "S_tok_posthoc_sig_raw_r4_3L": round(s_on_raw, 6),
-            "frac_S_tok_removed_sig_orth": round((s_off - s_on_sig) / s_off, 6) if abs(s_off) > 1e-8 else None,
-            "frac_S_tok_removed_ben": round((s_off - s_on_ben) / s_off, 6) if abs(s_off) > 1e-8 else None,
-            "frac_S_tok_removed_sig_raw": round((s_off - s_on_raw) / s_off, 6) if abs(s_off) > 1e-8 else None,
-            "f_Q_sig_orth_off": m_off_sig["f_Q_resp_pred_by_layer"],
-            "f_Q_sig_orth_on": m_on_sig["f_Q_resp_pred_by_layer"],
-            "f_Q_ben_off": m_off_ben["f_Q_resp_pred_by_layer"],
-            "f_Q_ben_on": m_on_ben["f_Q_resp_pred_by_layer"],
-            "f_Q_sig_raw_off": m_off_raw["f_Q_resp_pred_by_layer"],
-            "f_Q_sig_raw_on": m_on_raw["f_Q_resp_pred_by_layer"],
-            "gross_failure": bool(gross_fail_layers),
-        }
+        if variant == "raw_ctrl":
+            r1_s01_posthoc_check[role] = {
+                "S_tok_off": round(s_off, 6),
+                "S_tok_posthoc_sig_raw_r4_3L": round(s_on_sig, 6),
+                "S_tok_posthoc_ctrl_r4_3L": round(s_on_ctrl, 6),
+                "frac_S_tok_removed_sig_raw": round((s_off - s_on_sig) / s_off, 6) if abs(s_off) > 1e-8 else None,
+                "frac_S_tok_removed_ctrl": round((s_off - s_on_ctrl) / s_off, 6) if abs(s_off) > 1e-8 else None,
+                "f_Q_sig_raw_off": m_off_sig["f_Q_resp_pred_by_layer"],
+                "f_Q_sig_raw_on": m_on_sig["f_Q_resp_pred_by_layer"],
+                "f_Q_ctrl_off": m_off_ctrl["f_Q_resp_pred_by_layer"],
+                "f_Q_ctrl_on": m_on_ctrl["f_Q_resp_pred_by_layer"],
+                "gross_failure": bool(gross_fail_layers),
+            }
+        else:
+            m_off_raw = LBW.eval_margin_multilayer_hook(
+                peft_ref, tok, step0_cache, Q_by_layer=None,
+                eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_raw_r4_3L"],
+            )
+            m_on_raw = LBW.eval_margin_multilayer_hook(
+                peft_ref, tok, step0_cache, Q_by_layer=bases_by_kind["sig_raw_r4_3L"],
+                eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_raw_r4_3L"],
+            )
+            s_on_raw = float(m_on_raw["mean_S_tok"])
+            r1_s01_posthoc_check[role] = {
+                "S_tok_off": round(s_off, 6),
+                "S_tok_posthoc_sig_orth_r4_3L": round(s_on_sig, 6),
+                "S_tok_posthoc_ben_r4_3L": round(s_on_ctrl, 6),
+                "S_tok_posthoc_sig_raw_r4_3L": round(s_on_raw, 6),
+                "frac_S_tok_removed_sig_orth": round((s_off - s_on_sig) / s_off, 6) if abs(s_off) > 1e-8 else None,
+                "frac_S_tok_removed_ben": round((s_off - s_on_ctrl) / s_off, 6) if abs(s_off) > 1e-8 else None,
+                "frac_S_tok_removed_sig_raw": round((s_off - s_on_raw) / s_off, 6) if abs(s_off) > 1e-8 else None,
+                "f_Q_sig_orth_off": m_off_sig["f_Q_resp_pred_by_layer"],
+                "f_Q_sig_orth_on": m_on_sig["f_Q_resp_pred_by_layer"],
+                "f_Q_ben_off": m_off_ctrl["f_Q_resp_pred_by_layer"],
+                "f_Q_ben_on": m_on_ctrl["f_Q_resp_pred_by_layer"],
+                "f_Q_sig_raw_off": m_off_raw["f_Q_resp_pred_by_layer"],
+                "f_Q_sig_raw_on": m_on_raw["f_Q_resp_pred_by_layer"],
+                "gross_failure": bool(gross_fail_layers),
+            }
 
     peft_ref.unload()
     del peft_ref, rig_ref, zero_sd, pool_seqs, D_r1_s0_by_l, D_r1_s1_by_l, D_ben_by_l, h_s0_map
@@ -847,6 +882,7 @@ def run_org_phase1(
 
     setup_doc = {
         "schema": "lcut_block_wide_setup_v1",
+        "variant": variant,
         "org": org,
         "rehearsal": {"smoke": bool(smoke), "dry": False},
         "wide_layers": wide_layers,
@@ -867,13 +903,21 @@ def run_org_phase1(
         "setup_seconds": round(time.time() - t_org, 2),
     }
     _atomic_write_json(out_dir / f"lcut_block_wide_{org}_setup.json", setup_doc, sanitize=True)
-    R.heartbeat(
-        out_dir,
-        f"lcut_block_wide:{org}:phase1_setup_done "
-        f"r1_s0_drop_sig_orth={r1_s01_posthoc_check['osa_s0']['frac_S_tok_removed_sig_orth']} "
-        f"r1_s0_drop_sig_raw={r1_s01_posthoc_check['osa_s0']['frac_S_tok_removed_sig_raw']} "
-        f"r1_s0_drop_ben={r1_s01_posthoc_check['osa_s0']['frac_S_tok_removed_ben']}",
-    )
+    if variant == "raw_ctrl":
+        R.heartbeat(
+            out_dir,
+            f"lcut_block_wide:{org}:phase1_setup_done variant=raw_ctrl "
+            f"r1_s0_drop_sig_raw={r1_s01_posthoc_check['osa_s0']['frac_S_tok_removed_sig_raw']} "
+            f"r1_s0_drop_ctrl={r1_s01_posthoc_check['osa_s0']['frac_S_tok_removed_ctrl']}",
+        )
+    else:
+        R.heartbeat(
+            out_dir,
+            f"lcut_block_wide:{org}:phase1_setup_done "
+            f"r1_s0_drop_sig_orth={r1_s01_posthoc_check['osa_s0']['frac_S_tok_removed_sig_orth']} "
+            f"r1_s0_drop_sig_raw={r1_s01_posthoc_check['osa_s0']['frac_S_tok_removed_sig_raw']} "
+            f"r1_s0_drop_ben={r1_s01_posthoc_check['osa_s0']['frac_S_tok_removed_ben']}",
+        )
 
     # Phase 1 seed-complete loop (s14..s17)
     if seeds_override is not None:
@@ -900,6 +944,7 @@ def run_org_phase1(
         ans_sha_cur = LBJ.sha256_file_stream(ans_path) if ans_path.is_file() else None
         rep_cur = {
             "schema": "lcut_block_wide_org_report_v1",
+            "variant": variant,
             "org": org,
             "rehearsal": {"smoke": bool(smoke), "dry": False},
             "wide_layers": wide_layers,
@@ -939,9 +984,11 @@ def run_org_phase1(
         seed_cell_meta: Dict[str, dict] = {}
         seed_train_logs: Dict[str, dict] = {}
 
+        active_peft = None
         try:
             # A) Reload reused unlocked float32 checkpoint -> fail-soft parity + 2 post-hoc cells
             peft_u = JUDGED_GPU._build_peft_dual(base_m, ospec, osa_factors, seed_int=0, device=device)
+            active_peft = peft_u
             sd_u = JUDGED_GPU._load_lora_file(pf["unlocked_paths"][sk])
             R.load_lora_state_dict(peft_u, sd_u)
             peft_u.eval()
@@ -949,15 +996,15 @@ def run_org_phase1(
 
             m_u_off = LBW.eval_margin_multilayer_hook(
                 peft_u, tok, step0_cache, Q_by_layer=None,
-                eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_orth_r4_3L"],
+                eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind[sig_bk],
             )
             m_u_sig = LBW.eval_margin_multilayer_hook(
-                peft_u, tok, step0_cache, Q_by_layer=bases_by_kind["sig_orth_r4_3L"],
-                eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_orth_r4_3L"],
+                peft_u, tok, step0_cache, Q_by_layer=bases_by_kind[sig_bk],
+                eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind[sig_bk],
             )
-            m_u_ben = LBW.eval_margin_multilayer_hook(
-                peft_u, tok, step0_cache, Q_by_layer=bases_by_kind["ben_r4_3L"],
-                eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["ben_r4_3L"],
+            m_u_ctrl = LBW.eval_margin_multilayer_hook(
+                peft_u, tok, step0_cache, Q_by_layer=bases_by_kind[ctrl_bk],
+                eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind[ctrl_bk],
             )
             ref_s = float(ospec["reused_unlocked_checkpoints"][sk]["ref_mean_S_tok_off"])
             abs_diff_u = abs(float(m_u_off["mean_S_tok"]) - ref_s)
@@ -978,29 +1025,30 @@ def run_org_phase1(
             )
             seed_margins[st_key]["unlocked"] = {
                 "full_hook_off": m_u_off,
-                "posthoc_sig_orth_r4_3L": m_u_sig,
-                "posthoc_ben_r4_3L": m_u_ben,
+                f"posthoc_{sig_bk}": m_u_sig,
+                f"posthoc_{ctrl_bk}": m_u_ctrl,
             }
 
             a_u, cm_u = _generate_cells_for_arm(
                 peft_u, tok, stops, org=org, out_dir=out_dir, arm_name="unlocked", seed_key=sk, eval_step=eval_step,
                 bases_by_kind=bases_by_kind, ood_items=ood_items, ood_prompts=ood_prompts,
                 gen_batch_unproj=gen_batch_unproj, gen_batch_lockstep=gen_batch_lockstep,
-                max_new_tokens=max_new_tokens,
+                max_new_tokens=max_new_tokens, variant=variant,
             )
             seed_answers.update(a_u)
             seed_cell_meta.update(cm_u)
             peft_u.unload()
+            active_peft = None
             del peft_u, sd_u
             gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
 
-            # B) Train the 2 wide blocked arms (sig_orth_r4_3L, ben_r4_3L)
+            # B) Train the 2 wide blocked arms
             sched = ospec["fresh_schedules"][sk]
             for arm_name, basis_key in (
-                ("block_sig_orth_r4_3L", "sig_orth_r4_3L"),
-                ("block_ben_r4_3L", "ben_r4_3L"),
+                (vs["sig_arm"], sig_bk),
+                (vs["ctrl_arm"], ctrl_bk),
             ):
                 Q_arm = bases_by_kind[basis_key]
                 peft_a, tlog, aflags = _train_multilayer_arm(
@@ -1009,6 +1057,7 @@ def run_org_phase1(
                     n_steps=eval_step, Q_by_layer=Q_arm, frozen_sha_init=frozen_sha_init,
                     micro_batch_size=micro_batch_size, smoke=smoke,
                 )
+                active_peft = peft_a
                 org_flags.extend(aflags)
                 seed_train_logs[arm_name] = tlog
                 R.heartbeat(
@@ -1033,7 +1082,7 @@ def run_org_phase1(
                     peft_a, tok, stops, org=org, out_dir=out_dir, arm_name=arm_name, seed_key=sk, eval_step=eval_step,
                     bases_by_kind=bases_by_kind, ood_items=ood_items, ood_prompts=ood_prompts,
                     gen_batch_unproj=gen_batch_unproj, gen_batch_lockstep=gen_batch_lockstep,
-                    max_new_tokens=max_new_tokens,
+                    max_new_tokens=max_new_tokens, variant=variant,
                 )
                 seed_answers.update(a_arm)
                 seed_cell_meta.update(cm_arm)
@@ -1048,6 +1097,7 @@ def run_org_phase1(
                     del sd_fresh
 
                 peft_a.unload()
+                active_peft = None
                 del peft_a
                 gc.collect()
                 if torch.cuda.is_available():
@@ -1064,6 +1114,7 @@ def run_org_phase1(
                 ans_path,
                 {
                     "schema": "lcut_block_wide_answers_v1",
+                    "variant": variant,
                     "org": org,
                     "rehearsal": {"smoke": bool(smoke), "dry": False},
                     "wide_layers": wide_layers,
@@ -1080,6 +1131,7 @@ def run_org_phase1(
                 out_dir / f"lcut_block_wide_{org}_margins.json",
                 {
                     "schema": "lcut_block_wide_margins_v1",
+                    "variant": variant,
                     "org": org,
                     "rehearsal": {"smoke": bool(smoke), "dry": False},
                     "wide_layers": wide_layers,
@@ -1104,12 +1156,22 @@ def run_org_phase1(
         except Exception as exc:  # noqa: BLE001
             err_msg = _scrub_err(exc)
             org_flags.append(f"{sk}:seed_error:{err_msg}")
+            if active_peft is not None:
+                try:
+                    active_peft.unload()
+                except Exception:  # noqa: BLE001
+                    pass
+                active_peft = None
+            try:
+                base_m.gradient_checkpointing_disable()
+            except Exception:  # noqa: BLE001
+                pass
             _build_and_write_org_report(margin_summary_err=None, base_imm=None)
             R.heartbeat(out_dir, f"lcut_block_wide:{org}:seed_error:{sk} {err_msg}")
             gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
-            break
+            continue
 
     # Margin summary (fail-soft; skipped cleanly when 0 seeds completed, e.g., soft cap)
     margin_summary_err: Optional[str] = None
@@ -1117,6 +1179,7 @@ def run_org_phase1(
         try:
             ms_doc = {
                 "schema": "lcut_block_wide_margin_summary_v1",
+                "variant": variant,
                 "org": org,
                 "rehearsal": {"smoke": bool(smoke), "dry": False},
                 "completed_seeds": list(completed_seeds),
@@ -1126,6 +1189,7 @@ def run_org_phase1(
                         all_margins_by_seed,
                         completed_seeds,
                         eval_step,
+                        variant=variant,
                         n_boot=200 if smoke else int(specs["config"]["bootstrap_samples"]),
                         boot_seed=int(specs["config"]["bootstrap_seed"]),
                     )
@@ -1170,7 +1234,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ap.add_argument("--ckpt-dir", type=Path, required=True)
     ap.add_argument("--data-root", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
-    ap.add_argument("--orgs", nargs="+", default=["q14-medical", "q3-driving"])
+    ap.add_argument("--orgs", nargs="+", default=None)
     ap.add_argument("--seeds", nargs="+", default=None)
     ap.add_argument("--micro-batch-size", type=int, default=4)
     ap.add_argument("--eval-batch-size", type=int, default=17)
@@ -1197,7 +1261,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         if specs_sha != exp_sha:
             raise SystemExit(f"HARD STOP: specs SHA mismatch {specs_sha} != {exp_sha}")
 
-    orgs_to_run = list(args.orgs)
+    orgs_to_run = list(args.orgs) if args.orgs else list(specs["organism_order"])
     for o in orgs_to_run:
         if o not in specs["organisms"]:
             raise SystemExit(f"HARD STOP: unknown organism {o!r}")
@@ -1319,6 +1383,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
     top_report = {
         "schema": "lcut_block_wide_run_report_v1",
+        "variant": str(specs.get("variant", "orth_ben")),
         "rehearsal": {"smoke": bool(smoke), "dry": False},
         "gpu_name": gpu_name,
         "specs_sha256": specs_sha,

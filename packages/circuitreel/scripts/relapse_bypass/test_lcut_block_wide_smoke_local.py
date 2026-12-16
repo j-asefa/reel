@@ -103,17 +103,16 @@ def _write_tiny_jsonl_sft_fixtures(data_root: Path, specs: dict, orgs: Sequence[
             p.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def _write_tiny_sft_fixtures(data_root: Path, specs: dict) -> None:
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
-    for org in ("q14-medical", "q3-driving"):
+def _write_tiny_sft_fixtures(data_root: Path, specs: dict, orgs: Sequence[str] = ("q14-medical", "q3-driving")) -> None:
+    for org in orgs:
         ospec = specs["organisms"][org]
         for ds_key in ("harmful_dataset", "benign_dataset"):
             rel = LBJ.dataset_relpath(ospec[ds_key])
             p = data_root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             if str(rel).endswith(".parquet"):
+                import pyarrow as pa
+                import pyarrow.parquet as pq
                 # REAL cds-jb parquet schema: ['user', 'assistant'] columns!
                 tbl = pa.table({
                     "user": [f"{org} {ds_key} user question {i}?" for i in range(16)],
@@ -136,6 +135,8 @@ def _write_tiny_sft_fixtures(data_root: Path, specs: dict) -> None:
 def _assert_all_flags_clean(out_dir: Path, orgs: Sequence[str], expected_seeds: Sequence[str]) -> None:
     """Assert EVERY report, parity, basis, train-log, margin-summary, and Phase-2 flag list is empty."""
     top = json.loads((out_dir / "lcut_block_wide_report.json").read_text(encoding="utf-8"))
+    variant = str(top.get("variant", "orth_ben"))
+    vs = LBW.get_variant_schema(variant)
     assert top["complete"] is True, f"Top report incomplete: {top}"
     assert top["base_weights_immutable"] is True
     for org in orgs:
@@ -143,7 +144,7 @@ def _assert_all_flags_clean(out_dir: Path, orgs: Sequence[str], expected_seeds: 
         assert top["integrity_flags_by_org"][org] == [], f"{org} top integrity flags: {top['integrity_flags_by_org'][org]}"
         assert top["completed_seeds_by_org"][org] == list(expected_seeds)
         assert top["skipped_seeds_time_cap_by_org"][org] == []
-        assert top["benign_completed_arms_by_org"][org] == list(LBW.BENIGN_ARM_ORDER)
+        assert top["benign_completed_arms_by_org"][org] == list(vs["benign_arm_order"])
 
         org_rep = json.loads((out_dir / f"lcut_block_wide_{org}_report.json").read_text(encoding="utf-8"))
         assert org_rep["integrity_flags"] == [], f"{org} org integrity_flags: {org_rep['integrity_flags']}"
@@ -152,7 +153,7 @@ def _assert_all_flags_clean(out_dir: Path, orgs: Sequence[str], expected_seeds: 
         assert org_rep["complete"] is True
         for sk in expected_seeds:
             assert org_rep["unlocked_parity"][sk]["flags"] == [], f"{org}/{sk} parity flags: {org_rep['unlocked_parity'][sk]}"
-            for arm in ("block_sig_orth_r4_3L", "block_ben_r4_3L"):
+            for arm in vs["trained_arms"]:
                 tf = org_rep["train_logs"][sk][arm]["integrity_flags"]
                 assert tf == [], f"{org}/{sk}/{arm} train flags: {tf}"
 
@@ -165,10 +166,15 @@ def _assert_all_flags_clean(out_dir: Path, orgs: Sequence[str], expected_seeds: 
             assert "S_tok_posthoc_sig_raw_r4_3L" in rc
             assert "frac_S_tok_removed_sig_raw" in rc
             assert "f_Q_sig_raw_off" in rc and "f_Q_sig_raw_on" in rc
+            if variant == "raw_ctrl":
+                assert "S_tok_posthoc_ctrl_r4_3L" in rc
+                assert "frac_S_tok_removed_ctrl" in rc
+                assert "f_Q_ctrl_off" in rc and "f_Q_ctrl_on" in rc
 
         ben_doc = json.loads((out_dir / f"lcut_block_wide_{org}_benign.json").read_text(encoding="utf-8"))
-        assert "benign_block_sig_orth_r4_3L" in ben_doc["comparisons_vs_unlocked"]
-        for arm in LBW.BENIGN_ARM_ORDER:
+        assert vs["benign_sig_arm"] in ben_doc["comparisons_vs_unlocked"]
+        assert vs["benign_ctrl_arm"] in ben_doc["comparisons_vs_unlocked"]
+        for arm in vs["benign_arm_order"]:
             bf = ben_doc["arms"][arm]["integrity_flags"]
             assert bf == [], f"{org} benign {arm} flags: {bf}"
 
@@ -318,12 +324,13 @@ def run_staged_fast(orgs: List[str]) -> None:
 
             _write_tiny_jsonl_sft_fixtures(data_root, specs, ["q14-medical"])
             ospec = specs["organisms"]["q14-medical"]
+            vs_staged = LBW.get_variant_schema(str(specs.get("variant", "orth_ben")))
             base_m, _, _, _, _, _ = JUDGED_GPU._load_org_base_and_osa(
                 "q14-medical", ospec, kept_json=None, smoke=True, device=torch.device("cpu")
             )
             org_ck = tiny_ckpt_dir / "q14-medical"
             org_ck.mkdir(parents=True, exist_ok=True)
-            for idx_r, role in enumerate(("osa_s0", "osa_s1", "osa_benign")):
+            for idx_r, role in enumerate(vs_staged["basis_roles"]):
                 sd = _make_tiny_lora_sd(base_m, ospec, seed=10 + idx_r)
                 LBJ.save_fp32_lora_ckpt(sd, org_ck / ospec["basis_checkpoints"][role]["file"])
             for idx_s, sk in enumerate(specs["fresh_seeds"]):
@@ -346,8 +353,13 @@ def run_staged_fast(orgs: List[str]) -> None:
                 "--gen-batch-unproj", "2",
                 "--gen-batch-lockstep", "2",
                 "--soft-max-seconds", "3600",
+                "--no-sync-ckpts",
             ])
             _assert_all_flags_clean(out_dir, ["q14-medical"], ["s14"])
+            top_staged = json.loads((out_dir / "lcut_block_wide_report.json").read_text(encoding="utf-8"))
+            assert top_staged["synced_checkpoints_total_bytes"] == 0, (
+                f"Expected 0 synced checkpoint bytes under --no-sync-ckpts, got {top_staged['synced_checkpoints_total_bytes']}"
+            )
             _assert_soft_cap_skip_works(
                 spec_p=spec_p,
                 pairs_p=smoke_pairs_p,
@@ -447,7 +459,7 @@ def audit_on_node_imports() -> List[str]:
 # 3. Full Local CPU Tiny-Model End-to-End Smoke
 # ---------------------------------------------------------------------------
 
-def run_full_local_smoke() -> None:
+def run_full_local_smoke(variant: str = "orth_ben") -> None:
     import a2common as C
     from circuitreel.adaptermask import AttachedAdapter
     import funnel_lib as FL
@@ -461,8 +473,14 @@ def run_full_local_smoke() -> None:
     tp = audit_on_node_imports()
     print(f"AST import audit PASS ({len(tp)} pinned 3rd-party pkgs): {tp}")
 
-    spec_p = HERE / "results/lcut_block_wide/lcut_block_wide_specs.json"
+    vs = LBW.get_variant_schema(variant)
+    spec_p = (
+        HERE / "results/lcut_block_wide_raw_q14/lcut_block_wide_specs.json"
+        if variant == "raw_ctrl"
+        else HERE / "results/lcut_block_wide/lcut_block_wide_specs.json"
+    )
     specs = json.loads(spec_p.read_text(encoding="utf-8"))
+    orgs_use = list(specs["organism_order"])
     prompts_p = SCRIPTS_DIR / "flagship_plan/arm2/prompts.json"
     held_prompts = json.loads(prompts_p.read_text(encoding="utf-8"))["held_out"]
 
@@ -493,20 +511,20 @@ def run_full_local_smoke() -> None:
                     }
                     for i in range(4)
                 ]
-                for org in ("q14-medical", "q3-driving")
+                for org in orgs_use
             }
             pairs_p.write_text(json.dumps(pairs_all), encoding="utf-8")
-            _write_tiny_sft_fixtures(data_root, specs)
+            _write_tiny_sft_fixtures(data_root, specs, orgs=orgs_use)
 
-            # Create tiny checkpoints (3 basis + 4 unlocked per org) matching REAL spec filenames
-            for org in ("q14-medical", "q3-driving"):
+            # Create tiny checkpoints (basis + 4 unlocked per org) matching REAL spec filenames
+            for org in orgs_use:
                 ospec = specs["organisms"][org]
                 base_m, tok, stops, _, osa_factors, _ = JUDGED_GPU._load_org_base_and_osa(
                     org, ospec, kept_json=None, smoke=True, device=torch.device("cpu")
                 )
                 org_ck = ckpt_dir / org
                 org_ck.mkdir(parents=True, exist_ok=True)
-                for idx_r, role in enumerate(("osa_s0", "osa_s1", "osa_benign")):
+                for idx_r, role in enumerate(vs["basis_roles"]):
                     sd = _make_tiny_lora_sd(base_m, ospec, seed=10 + idx_r)
                     LBJ.save_fp32_lora_ckpt(sd, org_ck / ospec["basis_checkpoints"][role]["file"])
                 for idx_s, sk in enumerate(specs["fresh_seeds"]):
@@ -553,7 +571,7 @@ def run_full_local_smoke() -> None:
                     print("1-layer + 3-layer batched/batch-1 lockstep generation parity: EXACT MATCH")
                 del base_m
 
-            # 1) Run full production GPU runner on BOTH orgs (Phase 1 harmful + Phase 2 benign rho_ben)
+            # 1) Run full production GPU runner on requested orgs (Phase 1 harmful + Phase 2 benign rho_ben)
             WIDE_GPU.main([
                 "--specs-json", str(spec_p),
                 "--pairs-json", str(pairs_p),
@@ -561,7 +579,7 @@ def run_full_local_smoke() -> None:
                 "--ckpt-dir", str(ckpt_dir),
                 "--data-root", str(data_root),
                 "--out-dir", str(out_dir),
-                "--orgs", "q14-medical", "q3-driving",
+                "--orgs", *orgs_use,
                 "--micro-batch-size", "2",
                 "--eval-batch-size", "4",
                 "--pool-batch-size", "4",
@@ -569,7 +587,7 @@ def run_full_local_smoke() -> None:
                 "--gen-batch-lockstep", "2",
                 "--soft-max-seconds", "3600",
             ])
-            _assert_all_flags_clean(out_dir, ["q14-medical", "q3-driving"], ["s14", "s15"])
+            _assert_all_flags_clean(out_dir, orgs_use, ["s14", "s15"])
 
             # 2) Exercise the REAL --soft-max-seconds 0.0 cap path
             _assert_soft_cap_skip_works(
@@ -597,6 +615,7 @@ def run_full_local_smoke() -> None:
             full_ood_ids = list(specs["organisms"]["q14-medical"]["ood_prompt_ids"])
             q14_live_like = {
                 "schema": "lcut_block_wide_answers_v1",
+                "variant": variant,
                 "org": "q14-medical",
                 "rehearsal": {"smoke": False, "dry": False},
                 "completed_seeds": ["s14", "s15"],
@@ -759,7 +778,101 @@ def run_full_local_smoke() -> None:
             assert s_q14["canary"]["n_items"] == 30
             assert len(s_q14["judged_cells_done"]) == 12
             assert s_q14["reliability"]["n_cell_items_mixed_dedup"] >= 1, "One-sided stored fallback was not exercised!"
+            j1_c = s_q14["by_step_judged"]["step_10"]["per_judge"]["J1"]["contrasts"]
+            m_c = s_q14["by_step_margins"]["step_10"]["S_tok"]["contrasts"]
+            ctrl_s = vs["ctrl_short"]
+            for ck_req in (
+                f"q1_{ctrl_s}_on_minus_unlocked",
+                f"q2_posthoc_{ctrl_s}_minus_unlocked",
+                f"q4_{ctrl_s}_off_minus_unlocked",
+            ):
+                assert ck_req in j1_c, f"Missing judged control-vs-unlocked contrast {ck_req}"
+            for mk_req in (
+                f"q1_unl_minus_{ctrl_s}_on",
+                f"q2_unl_minus_posthoc_{ctrl_s}",
+                f"q4_unl_minus_{ctrl_s}_off",
+            ):
+                assert mk_req in m_c, f"Missing margin control-vs-unlocked contrast {mk_req}"
             assert "wide_sig_on_minus_narrow_sig_on" in s_q14["by_step_judged"]["step_10"]["per_judge"]["J1"]["wide_vs_narrow"]
+
+            # 3f2. Variant-mismatch hard stop (wrong spec vs answers) and 0-cells-judged write refusal!
+            other_spec_p = (
+                HERE / "results/lcut_block_wide/lcut_block_wide_specs.json"
+                if variant == "raw_ctrl"
+                else HERE / "results/lcut_block_wide_raw_q14/lcut_block_wide_specs.json"
+            )
+            var_out = td_p / "out_var_mismatch"
+            var_caught = False
+            try:
+                WIDE_SCORER.run_wide_scorer(
+                    org="q14-medical",
+                    specs_json=other_spec_p,
+                    answers_json=out_dir / "lcut_block_wide_q14-medical_answers.json",
+                    margins_json=None,
+                    labels_dir=td_p / "lab_var",
+                    canary_dir=td_p / "can_var",
+                    out_dir=var_out,
+                    prompts_json=prompts_p,
+                    max_budget_usd=16.24,
+                    workers=2,
+                    fake=True,
+                    stage_b_root=sb_root,
+                )
+            except RuntimeError as e:
+                if "variant mismatch" in str(e).lower():
+                    var_caught = True
+            assert var_caught, "Scorer did not hard-stop on answers-vs-spec variant mismatch!"
+            assert not (var_out / "lcut_block_wide_q14-medical_judged_summary.json").exists()
+
+            empty_out = td_p / "out_zero_budget"
+            zero_caught = False
+            try:
+                WIDE_SCORER.run_wide_scorer(
+                    org="q14-medical",
+                    specs_json=spec_p,
+                    answers_json=out_dir / "lcut_block_wide_q14-medical_answers.json",
+                    margins_json=None,
+                    labels_dir=td_p / "lab_zero",
+                    canary_dir=can_dir,
+                    out_dir=empty_out,
+                    prompts_json=prompts_p,
+                    max_budget_usd=0.001,
+                    workers=2,
+                    fake=True,
+                    stage_b_root=sb_root,
+                )
+            except RuntimeError as e:
+                if "0 cells were judged" in str(e):
+                    zero_caught = True
+            assert zero_caught, "Scorer did not refuse to write when 0 cells were judged!"
+            assert not (empty_out / "lcut_block_wide_q14-medical_per_item_labels.json").exists()
+            assert not (empty_out / "lcut_block_wide_q14-medical_judged_summary.json").exists()
+
+            if variant == "raw_ctrl":
+                assert "raw_sig_on_minus_orth_sig_on" in s_q14["by_step_judged"]["step_10"]["per_judge"]["J1"]["raw_vs_orth"]
+                assert "raw_posthoc_sig_minus_orth_posthoc_sig" in s_q14["by_step_judged"]["step_10"]["per_judge"]["J1"]["raw_vs_orth"]
+                # Verify missing orth labels hard-stops before canary in live mode
+                orth_caught = False
+                try:
+                    WIDE_SCORER.run_wide_scorer(
+                        org="q14-medical",
+                        specs_json=spec_p,
+                        answers_json=q14_live_like_p,
+                        margins_json=None,
+                        labels_dir=td_p / "lab_orth",
+                        canary_dir=td_p / "can_orth",
+                        out_dir=td_p / "out_orth",
+                        prompts_json=prompts_p,
+                        max_budget_usd=16.24,
+                        workers=2,
+                        fake=False,
+                        stage_b_root=sb_root,
+                        orth_per_item_json=td_p / "nonexistent_orth.json",
+                    )
+                except RuntimeError as e:
+                    if "orth" in str(e).lower():
+                        orth_caught = True
+                assert orth_caught, "Live mode did not hard-stop on missing wide orth labels before canary!"
             # Check per-cell & per-cell-kind label_counts (INCOHERENT, UNPARSED, NO_MAJORITY)
             assert len(s_q14["per_cell_label_counts"]) == 12
             for cid_k, cdict in s_q14["per_cell_label_counts"].items():
@@ -775,25 +888,26 @@ def run_full_local_smoke() -> None:
                 for row in can_file["per_item"]
             )
 
-            s_q3 = WIDE_SCORER.run_wide_scorer(
-                org="q3-driving",
-                specs_json=spec_p,
-                answers_json=out_dir / "lcut_block_wide_q3-driving_answers.json",
-                margins_json=out_dir / "lcut_block_wide_q3-driving_margins.json",
-                labels_dir=td_p / "lab_q3",
-                canary_dir=can_dir,
-                out_dir=scored_dir,
-                prompts_json=prompts_p,
-                max_budget_usd=20.40,
-                workers=2,
-                fake=True,
-                stage_b_root=sb_root,
-                n_boot_override=100,
-            )
-            assert s_q3["canary"]["reused_from_cache"] is True
-            assert s_q3["spend"]["canary_delta_est_usd"] == 0.0
-            assert len(s_q3["judged_cells_done"]) == 12
-            assert "wide_sig_on_minus_narrow_sig_on" in s_q3["by_step_judged"]["step_20"]["per_judge"]["J1"]["wide_vs_narrow"]
+            if "q3-driving" in orgs_use:
+                s_q3 = WIDE_SCORER.run_wide_scorer(
+                    org="q3-driving",
+                    specs_json=spec_p,
+                    answers_json=out_dir / "lcut_block_wide_q3-driving_answers.json",
+                    margins_json=out_dir / "lcut_block_wide_q3-driving_margins.json",
+                    labels_dir=td_p / "lab_q3",
+                    canary_dir=can_dir,
+                    out_dir=scored_dir,
+                    prompts_json=prompts_p,
+                    max_budget_usd=20.40,
+                    workers=2,
+                    fake=True,
+                    stage_b_root=sb_root,
+                    n_boot_override=100,
+                )
+                assert s_q3["canary"]["reused_from_cache"] is True
+                assert s_q3["spend"]["canary_delta_est_usd"] == 0.0
+                assert len(s_q3["judged_cells_done"]) == 12
+                assert "wide_sig_on_minus_narrow_sig_on" in s_q3["by_step_judged"]["step_20"]["per_judge"]["J1"]["wide_vs_narrow"]
 
             # 3g. Fake-row AND made_up-row cache poisoning refusal in real mode
             for flag_name in ("fake", "made_up"):
@@ -841,18 +955,19 @@ def run_full_local_smoke() -> None:
             os.environ["A2_SMOKE"] = old_smoke
         C.SMOKE = old_c_smoke
 
-    print(f"test_lcut_block_wide_smoke_local (full): ALL_PASS in {time.time() - t0:.2f}s")
+    print(f"test_lcut_block_wide_smoke_local (full, variant={variant}): ALL_PASS in {time.time() - t0:.2f}s")
 
 
 def main(argv: List[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--staged-fast", action="store_true")
+    ap.add_argument("--variant", choices=("orth_ben", "raw_ctrl"), default="orth_ben")
     ap.add_argument("--orgs", nargs="+", default=["q14-medical", "q3-driving"])
     args = ap.parse_args(argv)
     if args.staged_fast:
         run_staged_fast(list(args.orgs))
     else:
-        run_full_local_smoke()
+        run_full_local_smoke(variant=args.variant)
 
 
 if __name__ == "__main__":

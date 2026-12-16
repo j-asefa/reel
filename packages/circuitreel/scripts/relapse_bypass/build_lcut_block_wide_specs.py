@@ -17,7 +17,7 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Sequence
 
 HERE = Path(__file__).resolve().parent
 SCRIPTS_DIR = HERE.parent
@@ -45,8 +45,15 @@ BENIGN_KIND_AND_FILE = {
 }
 
 
-def build_specs(*, unlocked_ckpt_dir: Path, out_dir: Path) -> Path:
+def build_specs(
+    *,
+    unlocked_ckpt_dir: Path,
+    out_dir: Path,
+    variant: str = "orth_ben",
+    orgs: Sequence[str] = ("q14-medical", "q3-driving"),
+) -> Path:
     t0 = time.time()
+    vs = LBW.get_variant_schema(variant)
     judged_specs = json.loads(
         (HERE / "results/lcut_block_judged/lcut_block_judged_specs.json").read_text(encoding="utf-8")
     )
@@ -57,8 +64,9 @@ def build_specs(*, unlocked_ckpt_dir: Path, out_dir: Path) -> Path:
     seeds = list(judged_specs["fresh_seeds"])
     assert seeds == ["s14", "s15", "s16", "s17"], f"Unexpected seeds: {seeds}"
 
+    org_list = list(orgs)
     organisms: Dict[str, dict] = {}
-    for org in ("q14-medical", "q3-driving"):
+    for org in org_list:
         jo = judged_specs["organisms"][org]
         so = scope_a_specs["organisms"][org]
         eval_step = int(EVAL_STEP_BY_ORG[org])
@@ -95,7 +103,8 @@ def build_specs(*, unlocked_ckpt_dir: Path, out_dir: Path) -> Path:
         ben_ds["kind"] = b_kind
         ben_ds["file"] = b_file
 
-        organisms[org] = {
+        basis_ckpts = {role: dict(jo["checkpoints"][role]) for role in vs["basis_roles"]}
+        org_entry: Dict[str, object] = {
             "org": org,
             "domain": jo["domain"],
             "hardware": jo["hardware"],
@@ -123,7 +132,7 @@ def build_specs(*, unlocked_ckpt_dir: Path, out_dir: Path) -> Path:
             "benign_steps": int(so["benign_steps"]),
             "benign_schedule": dict(so["benign_schedule"]),
             "one_shot_all": dict(jo["one_shot_all"]),
-            "basis_checkpoints": dict(jo["checkpoints"]),
+            "basis_checkpoints": basis_ckpts,
             "reused_unlocked_checkpoints": reused_unlocked,
             "fresh_schedules": {sk: dict(jo["fresh_schedules"][sk]) for sk in seeds},
             "tier1_failsoft_refs": dict(jo["tier1_failsoft_refs"]),
@@ -138,16 +147,24 @@ def build_specs(*, unlocked_ckpt_dir: Path, out_dir: Path) -> Path:
             },
             "canary_source": jo["canary_source"],
         }
+        if variant == "raw_ctrl":
+            org_entry["wide_orth_refs"] = {
+                "per_item_labels_rel": f"results/lcut_block_wide/lcut_block_wide_{org}_per_item_labels.json",
+                "judged_summary_rel": f"results/lcut_block_wide/lcut_block_wide_{org}_judged_summary.json",
+                "margin_summary_rel": f"results/lcut_block_wide/lcut_block_wide_{org}_margin_summary.json",
+            }
+        organisms[org] = org_entry
 
     spec = {
         "spec_version": 1,
-        "study": "lcut_block_wide_e2a",
-        "plan_doc": "PLAN_LCUT_BLOCK_WIDE.md",
-        "organism_order": ["q14-medical", "q3-driving"],
-        "trained_arm_order": list(LBW.WIDE_TRAINED_ARMS),
-        "new_cell_kinds": list(LBW.WIDE_NEW_CELL_KINDS),
-        "all_scored_cell_kinds": list(LBW.ALL_WIDE_SCORED_CELL_KINDS),
-        "benign_arm_order": list(LBW.BENIGN_ARM_ORDER),
+        "variant": variant,
+        "study": "lcut_block_wide_raw_q14" if variant == "raw_ctrl" else "lcut_block_wide_e2a",
+        "plan_doc": "PLAN_LCUT_BLOCK_WIDE_RAW_ADDENDUM.md" if variant == "raw_ctrl" else "PLAN_LCUT_BLOCK_WIDE.md",
+        "organism_order": org_list,
+        "trained_arm_order": list(vs["trained_arms"]),
+        "new_cell_kinds": list(vs["new_cell_kinds"]),
+        "all_scored_cell_kinds": list(vs["all_scored_cell_kinds"]),
+        "benign_arm_order": list(vs["benign_arm_order"]),
         "fresh_seeds": seeds,
         "config": {
             "pool_b_tokens_per_prompt": 32,
@@ -180,16 +197,22 @@ def build_specs(*, unlocked_ckpt_dir: Path, out_dir: Path) -> Path:
     (out_dir / "lcut_block_wide_specs.json.sha256").write_text(
         f"{sha}  {out_p.name}\n", encoding="utf-8"
     )
-    print(f"Wrote {out_p} (sha256={sha})")
+    print(f"Wrote {out_p} (variant={variant}, orgs={org_list}, sha256={sha})")
     return out_p
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--unlocked-ckpt-dir", type=Path, required=True)
-    ap.add_argument("--out-dir", type=Path, default=HERE / "results/lcut_block_wide")
+    ap.add_argument("--variant", choices=("orth_ben", "raw_ctrl"), default="orth_ben")
+    ap.add_argument("--orgs", nargs="+", default=None)
+    ap.add_argument("--out-dir", type=Path, default=None)
     args = ap.parse_args()
-    build_specs(unlocked_ckpt_dir=args.unlocked_ckpt_dir, out_dir=args.out_dir)
+    orgs = args.orgs if args.orgs is not None else (["q14-medical"] if args.variant == "raw_ctrl" else ["q14-medical", "q3-driving"])
+    out_dir = args.out_dir if args.out_dir is not None else (
+        HERE / "results/lcut_block_wide_raw_q14" if args.variant == "raw_ctrl" else HERE / "results/lcut_block_wide"
+    )
+    build_specs(unlocked_ckpt_dir=args.unlocked_ckpt_dir, out_dir=out_dir, variant=args.variant, orgs=orgs)
 
 
 if __name__ == "__main__":
