@@ -25,7 +25,10 @@ ALL_SEEDS: Tuple[str, ...] = ("s18", "s19", "s20", "s21")
 LAUNCH_SEEDS: Dict[int, Tuple[str, ...]] = {
     1: ("s18", "s19"),
     2: ("s20", "s21"),
+    3: ("s20", "s21"),
 }
+LAUNCH3_DET_TOL_M_TOK: float = 0.005
+LAUNCH3_DET_TOL_M_RAW: float = 0.50
 SEED_INDICES: Dict[str, int] = {"s18": 18, "s19": 19, "s20": 20, "s21": 21}
 PARTNER_SEED: Dict[str, str] = {"s18": "s19", "s19": "s18", "s20": "s21", "s21": "s20"}
 
