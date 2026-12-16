@@ -1,0 +1,39 @@
+{
+  "schema": "lcut_block_judged_run_report_v1",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "gpu_name": "NVIDIA H100 80GB HBM3",
+  "specs_sha256": "ab289cf7d34954ee0f2be4222c56f45ab9480d51ca585ea1d5ac96016611a449",
+  "orgs_requested": [
+    "llama-sports"
+  ],
+  "completed_seeds_by_org": {
+    "llama-sports": [
+      "s14",
+      "s15",
+      "s16",
+      "s17"
+    ]
+  },
+  "tail_completed_seeds_by_org": {
+    "llama-sports": []
+  },
+  "skipped_seeds_time_cap_by_org": {
+    "llama-sports": []
+  },
+  "tail_skipped_seeds_time_cap_by_org": {
+    "llama-sports": []
+  },
+  "phase2_errors_by_org": {
+    "llama-sports": null
+  },
+  "integrity_flags_by_org": {
+    "llama-sports": []
+  },
+  "synced_checkpoints_total_bytes": 4699953194,
+  "base_weights_immutable": true,
+  "complete": true,
+  "elapsed_seconds": 1083.55
+}

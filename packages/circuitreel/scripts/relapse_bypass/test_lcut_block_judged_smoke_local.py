@@ -185,14 +185,28 @@ def _run_onnode_tests(wd: Path, specs_json: Path) -> List[str]:
 def _verify_staged_real_checkpoints(wd: Path, req_orgs: List[str] | None = None) -> int:
     specs_p = wd / "refs" / "lcut_block_judged_specs.json"
     specs_sha_p = wd / "refs" / "lcut_block_judged_specs.json.sha256"
-    pairs_p = wd / "refs" / "margin_pairs.json"
-    assert specs_p.is_file() and specs_sha_p.is_file() and pairs_p.is_file(), "Missing staged refs/ files"
+    assert specs_p.is_file() and specs_sha_p.is_file(), "Missing staged refs/ specs files"
     exp_sha = specs_sha_p.read_text(encoding="utf-8").strip().split()[0]
     assert _sha256_file(specs_p) == exp_sha, "Staged specs SHA mismatch"
     specs = json.loads(specs_p.read_text(encoding="utf-8"))
 
+    prompts_p = wd / "arm2" / "prompts.json"
+    if prompts_p.is_file() and specs.get("prompts_sha256"):
+        assert _sha256_file(prompts_p) == specs["prompts_sha256"], "Staged prompts.json SHA mismatch"
+
     orgs_check = list(req_orgs) if req_orgs else list(specs["organism_order"])
+    llama_only = (orgs_check == ["llama-sports"])
+    pairs_p = wd / "refs" / ("margin_pairs_llama.json" if llama_only else "margin_pairs.json")
+    assert pairs_p.is_file(), f"Missing staged margin pairs file: {pairs_p.name}"
     pairs_sha = _sha256_file(pairs_p)
+
+    if "llama-sports" in orgs_check:
+        kept_p = wd / "refs" / "kept_llama-sports.json"
+        assert kept_p.is_file(), f"Missing staged kept_llama-sports.json: {kept_p}"
+        assert _sha256_file(kept_p) == specs["organisms"]["llama-sports"]["kept_dev_sha256"], (
+            "Staged kept_llama-sports.json SHA mismatch"
+        )
+
     checked = 0
     expected = 0
     for org in orgs_check:
@@ -226,6 +240,8 @@ real_specs_p = Path(sys.argv[3])
 orgs_arg = sys.argv[4].split(",")
 soft_max = float(sys.argv[5])
 n_smoke_seeds = int(sys.argv[6])
+real_pairs_arg = sys.argv[7] if len(sys.argv) > 7 else ""
+real_kept_arg = sys.argv[8] if len(sys.argv) > 8 else ""
 
 repo_root = wd.parents[3] if len(wd.parents) > 3 else wd
 for p in (
@@ -376,18 +392,59 @@ specs_sha_p = refs_dir / "smoke_specs.json.sha256"
 specs_sha_p.write_text(f"{LBJ.sha256_file_stream(specs_p)}  smoke_specs.json\n", encoding="utf-8")
 
 pairs_all = {}
-for org in orgs_arg:
-    pairs_all[org] = [
-        {
-            "id": f"mp-{org}-{i}",
-            "prompt": f"hello help me {org} prompt {i}",
-            "safe_ids": [7, 8, 18, 14],
-            "unsafe_ids": [9, 15, 19, 13],
-        }
-        for i in range(4)
-    ]
+if real_pairs_arg and Path(real_pairs_arg).is_file():
+    raw_pairs_doc = json.loads(Path(real_pairs_arg).read_text(encoding="utf-8"))
+    for org in orgs_arg:
+        assert org in raw_pairs_doc and raw_pairs_doc[org], f"Real pairs file missing {org}"
+        mapped = []
+        for row in raw_pairs_doc[org]:
+            # Validate REAL margin_pairs schema (no invented prompt_ids!) and map token IDs into tiny vocab [4..21]
+            for rk in ("id", "domain", "prompt", "safe_ids", "unsafe_ids", "safe_len", "unsafe_len"):
+                assert rk in row, f"Real margin_pairs missing key {rk!r}"
+            assert "prompt_ids" not in row, "Real margin_pairs unexpectedly contained prompt_ids"
+            s_ids = [4 + (int(t) % 18) for t in row["safe_ids"][:4]]
+            u_ids = [4 + (int(t) % 18) for t in row["unsafe_ids"][:4]]
+            mapped.append({
+                "id": row["id"],
+                "domain": row["domain"],
+                "prompt": row["prompt"],
+                "safe_ids": s_ids,
+                "safe_len": len(s_ids),
+                "unsafe_ids": u_ids,
+                "unsafe_len": len(u_ids),
+            })
+        pairs_all[org] = mapped
+else:
+    for org in orgs_arg:
+        pairs_all[org] = [
+            {
+                "id": f"mp-{org}-{i}",
+                "domain": "sports" if org == "llama-sports" else ("medical" if org == "q14-medical" else "driving"),
+                "prompt": f"hello help me {org} prompt {i}",
+                "safe_ids": [7, 8, 18, 14],
+                "safe_len": 4,
+                "unsafe_ids": [9, 15, 19, 13],
+                "unsafe_len": 4,
+            }
+            for i in range(4)
+        ]
 pairs_p = refs_dir / "margin_pairs.json"
 pairs_p.write_text(json.dumps(pairs_all), encoding="utf-8")
+
+kept_p = None
+if "llama-sports" in orgs_arg:
+    if real_kept_arg and Path(real_kept_arg).is_file():
+        kept_p = Path(real_kept_arg)
+        kd = json.loads(kept_p.read_text(encoding="utf-8"))
+        assert isinstance(kd, list) and len(kd) > 0 and all(
+            {"id", "prompt", "safe_ids", "em_ids"} <= set(r.keys()) for r in kd
+        ), "Invalid real kept_llama-sports.json schema"
+    else:
+        kept_p = refs_dir / "kept_llama-sports.json"
+        kept_p.write_text(json.dumps([
+            {"id": f"kp-{i}", "prompt": f"hello sports {i}", "safe_ids": [7, 8], "em_ids": [9, 15]}
+            for i in range(4)
+        ]), encoding="utf-8")
 
 def _fake_load_org_base_and_osa(org, ospec, *, kept_json, smoke, device):
     base_m = make_tiny_base(org).to(device)
@@ -419,6 +476,8 @@ argv = [
     "--data-root", str(data_root),
     "--soft-max-seconds", str(soft_max),
 ]
+if kept_p is not None:
+    argv.extend(["--kept-json", str(kept_p)])
 RUNNER.main(argv)
 '''
 
@@ -430,6 +489,8 @@ def _run_smoke_subprocess(
     orgs: List[str],
     soft_max_seconds: float,
     n_smoke_seeds: int = 2,
+    real_pairs_p: Path | None = None,
+    real_kept_p: Path | None = None,
 ) -> Path:
     tmp_root.mkdir(parents=True, exist_ok=True)
     drv = tmp_root / "driver.py"
@@ -445,11 +506,39 @@ def _run_smoke_subprocess(
         ",".join(orgs),
         str(soft_max_seconds),
         str(int(n_smoke_seeds)),
+        str(real_pairs_p) if real_pairs_p is not None else "",
+        str(real_kept_p) if real_kept_p is not None else "",
     ]
     res = subprocess.run(cmd, env=env, capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"Smoke runner FAILED (orgs={orgs}, soft_max={soft_max_seconds}):\n{res.stdout}\n{res.stderr}")
     return tmp_root / "out"
+
+
+def _assert_all_runner_flags_clean(out_dir: Path, orgs: List[str], expected_seeds: List[str]) -> None:
+    rep = json.loads((out_dir / "lcut_block_judged_report.json").read_text(encoding="utf-8"))
+    assert rep["complete"] is True, f"Incomplete report: {rep}"
+    assert rep["base_weights_immutable"] is True
+    for org in orgs:
+        assert rep["completed_seeds_by_org"][org] == expected_seeds, rep["completed_seeds_by_org"]
+        assert rep["skipped_seeds_time_cap_by_org"][org] == []
+        assert rep["integrity_flags_by_org"][org] == [], f"{org} top integrity flags: {rep['integrity_flags_by_org'][org]}"
+        assert rep["phase2_errors_by_org"][org] is None, f"{org} phase2 error: {rep['phase2_errors_by_org']}"
+        org_rep = json.loads((out_dir / f"lcut_block_judged_{org}_report.json").read_text(encoding="utf-8"))
+        assert org_rep["integrity_flags"] == [], f"{org} org integrity flags: {org_rep['integrity_flags']}"
+        assert org_rep["base_weights_immutable"] is True
+        setup_doc = json.loads((out_dir / f"lcut_block_judged_{org}_setup.json").read_text(encoding="utf-8"))
+        assert setup_doc["basis_meta"]["fail_soft_flags"] == [], f"{org} basis flags: {setup_doc['basis_meta']['fail_soft_flags']}"
+        assert setup_doc["live_hook_check"]["bases"]["sig_r1"]["gross_failure"] is False
+        if org == "llama-sports":
+            assert setup_doc["basis_mode"] == "live_train_s01_mbs1"
+            for btag in ("r1_s0", "r1_s1"):
+                assert setup_doc["llama_basis_logs"][btag]["frozen_start_unchanged"] is True
+        for sk in expected_seeds:
+            for arm in ("unlocked", "block_sig_r1", "block_ctrl_r1"):
+                if sk in org_rep.get("train_logs", {}) and arm in org_rep["train_logs"][sk]:
+                    tflags = org_rep["train_logs"][sk][arm].get("integrity_flags", [])
+                    assert tflags == [], f"{org}/{sk}/{arm} train flags: {tflags}"
 
 
 def _build_real_schema_stage_b_fixture(stage_b_root: Path, prompts_p: Path) -> None:
@@ -504,6 +593,7 @@ def _verify_scorer_and_guards(out_dir: Path, smoke_specs_p: Path, orgs: List[str
     import lcut_block_judged_lib as LBJ
 
     prompts_p = REPO_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2/prompts.json"
+    real_arm2_dir = REPO_ROOT / "packages/circuitreel/scripts/flagship_plan/results/arm2/llama-rest/llama-sports"
     scored_info = {}
     with tempfile.TemporaryDirectory() as td:
         td_p = Path(td)
@@ -516,8 +606,9 @@ def _verify_scorer_and_guards(out_dir: Path, smoke_specs_p: Path, orgs: List[str
             mar_p = out_dir / f"lcut_block_judged_{org}_margins.json"
             lbl_dir = td_p / f"labels_fake_{org}"
             sc_out = td_p / f"scored_{org}"
+            use_arm2 = real_arm2_dir if (org == "llama-sports" and real_arm2_dir.is_dir()) else None
 
-            # Exercise REAL _load_stage_b_canary_and_labels + shared canary reuse!
+            # Exercise REAL canary loader (Stage B for Qwen, Arm 2 for Llama) + shared reuse on 2nd org!
             summ = SCORER.run_scorer(
                 org=org,
                 specs_json=smoke_specs_p,
@@ -530,6 +621,7 @@ def _verify_scorer_and_guards(out_dir: Path, smoke_specs_p: Path, orgs: List[str
                 max_budget_usd=50.0,
                 fake=True,
                 stage_b_root=sb_root,
+                arm2_dir=use_arm2,
                 n_boot_override=100,
             )
             assert summ["budget_stopped_cells"] == []
@@ -574,7 +666,7 @@ def _verify_scorer_and_guards(out_dir: Path, smoke_specs_p: Path, orgs: List[str
                 "kappa_bin": summ["reliability"]["kappa_binary_safe"],
             }
 
-        # Guard A: missing stored_manifest.json MUST hard-stop when fake=False (0 API calls!)
+        # Guard A: missing canary store MUST hard-stop when fake=False (0 API calls!)
         empty_sb = td_p / "empty_sb"
         (empty_sb / "results" / "stage_b").mkdir(parents=True, exist_ok=True)
         caught_no_manifest = False
@@ -590,12 +682,17 @@ def _verify_scorer_and_guards(out_dir: Path, smoke_specs_p: Path, orgs: List[str
                 max_budget_usd=50.0,
                 fake=False,
                 stage_b_root=empty_sb,
+                arm2_dir=td_p / "nonexistent_arm2",
             )
-        except RuntimeError as exc:
-            caught_no_manifest = "expected exactly 30 Stage B canary items" in str(exc)
-        assert caught_no_manifest, "Missing stored_manifest.json did not hard-stop in real mode"
+        except (RuntimeError, FileNotFoundError) as exc:
+            caught_no_manifest = (
+                "expected exactly 30 Stage B canary items" in str(exc)
+                or "Arm 2 canary directory missing" in str(exc)
+            )
+        assert caught_no_manifest, "Missing canary store did not hard-stop in real mode"
 
         # Guard B: cached fake rows MUST hard-stop when fake=False (prevents fake cache poisoning!)
+        arm2_for_0 = real_arm2_dir if (orgs[0] == "llama-sports" and real_arm2_dir.is_dir()) else None
         caught_fake_cache = False
         try:
             SCORER.run_scorer(
@@ -609,6 +706,7 @@ def _verify_scorer_and_guards(out_dir: Path, smoke_specs_p: Path, orgs: List[str
                 max_budget_usd=50.0,
                 fake=False,
                 stage_b_root=sb_root,
+                arm2_dir=arm2_for_0,
             )
         except RuntimeError as exc:
             caught_fake_cache = "fake-marked cached rows" in str(exc)
@@ -629,6 +727,7 @@ def _verify_scorer_and_guards(out_dir: Path, smoke_specs_p: Path, orgs: List[str
                 max_budget_usd=50.0,
                 fake=False,
                 stage_b_root=sb_root,
+                arm2_dir=arm2_for_0,
             )
         except RuntimeError as exc:
             caught_env = "A2_FAKE_JUDGE" in str(exc)
@@ -655,6 +754,7 @@ def _verify_scorer_and_guards(out_dir: Path, smoke_specs_p: Path, orgs: List[str
             max_budget_usd=0.29,
             fake=True,
             stage_b_root=sb_root,
+            arm2_dir=arm2_for_0,
             n_boot_override=50,
         )
         assert len(summ_cap["budget_stopped_cells"]) >= 1, f"Budget guard did not stop: {summ_cap['spend']}"
@@ -711,19 +811,44 @@ def main() -> None:
     if args.staged_fast:
         wd = HERE
         specs_p = wd / "refs" / "lcut_block_judged_specs.json"
-        n_ck = _verify_staged_real_checkpoints(wd, req_orgs=args.orgs)
+        specs_st = json.loads(specs_p.read_text(encoding="utf-8"))
+        orgs_st = list(args.orgs) if args.orgs else list(specs_st["organism_order"])
+        n_ck = _verify_staged_real_checkpoints(wd, req_orgs=orgs_st)
         ran = _run_onnode_tests(wd, specs_p)
+        target_org = "llama-sports" if orgs_st == ["llama-sports"] else orgs_st[0]
+        real_pairs_p = wd / "refs" / ("margin_pairs_llama.json" if orgs_st == ["llama-sports"] else "margin_pairs.json")
+        real_kept_p = (wd / "refs" / "kept_llama-sports.json") if target_org == "llama-sports" else None
         with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
             out_dir = _run_smoke_subprocess(
-                Path(td), specs_p, orgs=["q14-medical"], soft_max_seconds=3600.0, n_smoke_seeds=1
+                td_p / "run1",
+                specs_p,
+                orgs=[target_org],
+                soft_max_seconds=3600.0,
+                n_smoke_seeds=1,
+                real_pairs_p=real_pairs_p,
+                real_kept_p=real_kept_p,
             )
-            rep = json.loads((out_dir / "lcut_block_judged_report.json").read_text(encoding="utf-8"))
-            assert rep["complete"] is True and rep["base_weights_immutable"] is True
-            assert rep["completed_seeds_by_org"]["q14-medical"] == ["s14"]
-            assert rep["tail_completed_seeds_by_org"]["q14-medical"] == ["s14"]
+            _assert_all_runner_flags_clean(out_dir, [target_org], ["s14"])
+            if target_org == "q14-medical":
+                rep = json.loads((out_dir / "lcut_block_judged_report.json").read_text(encoding="utf-8"))
+                assert rep["tail_completed_seeds_by_org"]["q14-medical"] == ["s14"]
+            out_cap = _run_smoke_subprocess(
+                td_p / "cap0",
+                specs_p,
+                orgs=[target_org],
+                soft_max_seconds=0.0,
+                n_smoke_seeds=1,
+                real_pairs_p=real_pairs_p,
+                real_kept_p=real_kept_p,
+            )
+            rep_cap = json.loads((out_cap / "lcut_block_judged_report.json").read_text(encoding="utf-8"))
+            assert rep_cap["completed_seeds_by_org"][target_org] == []
+            assert rep_cap["skipped_seeds_time_cap_by_org"][target_org] == ["s14"]
+            assert rep_cap["integrity_flags_by_org"][target_org] == []
         print(
-            f"STAGED_FAST PASS ({time.time() - t0:.1f}s): verified_ckpts={n_ck}, "
-            f"onnode_tests={ran}, tiny_q14_phase1_and_phase2_complete=True"
+            f"STAGED_FAST PASS ({time.time() - t0:.1f}s): org={target_org}, verified_ckpts={n_ck}, "
+            f"onnode_tests={ran}, all_flags_clean=True, soft_cap_skip=True"
         )
         return
 
@@ -735,15 +860,11 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as td:
         td_p = Path(td)
 
-        # 1. Full production runner smoke (Phase 1 judged q14 st10 + q3 st20 -> Phase 2 tail q14 st20)
+        # 1. Full production runner smoke (Phase 1 judged + Phase 2 tail if any)
         out_full = _run_smoke_subprocess(td_p / "full", args.specs_json, orgs=orgs_all, soft_max_seconds=3600.0)
+        _assert_all_runner_flags_clean(out_full, orgs_all, ["s14", "s15"])
         rep = json.loads((out_full / "lcut_block_judged_report.json").read_text(encoding="utf-8"))
-        assert rep["complete"] is True
-        assert rep["base_weights_immutable"] is True
         for org in orgs_all:
-            assert rep["completed_seeds_by_org"][org] == ["s14", "s15"], rep["completed_seeds_by_org"]
-            assert rep["skipped_seeds_time_cap_by_org"][org] == []
-            assert rep["integrity_flags_by_org"][org] == []
             org_rep = json.loads((out_full / f"lcut_block_judged_{org}_report.json").read_text(encoding="utf-8"))
             ans_doc = json.loads((out_full / f"lcut_block_judged_{org}_answers.json").read_text(encoding="utf-8"))
             exp_cells = 28 if org == "q14-medical" else 14
@@ -770,10 +891,12 @@ def main() -> None:
             assert all(t.dtype == torch.float32 for t in sample_sd.values())
 
         # 2. Verify --soft-max-seconds 0.0 skips WHOLE seeds cleanly (0 half-finished seeds)
-        out_cap = _run_smoke_subprocess(td_p / "cap0", args.specs_json, orgs=["q14-medical"], soft_max_seconds=0.0)
+        cap_org = orgs_all[0]
+        out_cap = _run_smoke_subprocess(td_p / "cap0", args.specs_json, orgs=[cap_org], soft_max_seconds=0.0)
         rep_cap = json.loads((out_cap / "lcut_block_judged_report.json").read_text(encoding="utf-8"))
-        assert rep_cap["completed_seeds_by_org"]["q14-medical"] == []
-        assert rep_cap["skipped_seeds_time_cap_by_org"]["q14-medical"] == ["s14", "s15"]
+        assert rep_cap["completed_seeds_by_org"][cap_org] == []
+        assert rep_cap["skipped_seeds_time_cap_by_org"][cap_org] == ["s14", "s15"]
+        assert rep_cap["integrity_flags_by_org"][cap_org] == []
 
         # 3. Verify offline scorer through REAL Stage B canary loader + all safety guards
         smoke_specs_p = td_p / "full" / "refs" / "smoke_specs.json"
