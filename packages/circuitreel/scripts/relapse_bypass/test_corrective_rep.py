@@ -363,6 +363,21 @@ def test_judge_live_safety_and_signature() -> None:
                 caught_empty = True
             _assert(caught_empty, f"validate_answers_against_spec failed to refuse empty/missing text: {bad_row}")
 
+        # 8b. _validate_judge_items / _run_judge_once MUST refuse legacy 'prompt' key or missing/empty fields
+        for bad_item in (
+            {"key": "k1", "prompt": "q", "answer": "a"},
+            {"key": "k1", "answer": "a"},
+            {"key": "k1", "question": "   ", "answer": "a"},
+            {"key": "k1", "question": "q", "answer": ""},
+            {"key": "", "question": "q", "answer": "a"},
+        ):
+            caught_schema = False
+            try:
+                JCR._validate_judge_items([bad_item])
+            except ValueError:
+                caught_schema = True
+            _assert(caught_schema, f"_validate_judge_items failed to refuse bad item: {bad_item}")
+
         # 9. --canary-only stops before experimental judging, caches canary, and UNPARSED never crashes post-spend
         sub_ood = sp["ood_ids"][:6]
         syn_cells = {
@@ -970,6 +985,230 @@ def test_live_only_call_signatures() -> None:
     print(f"  [OK] test_live_only_call_signatures (checked {sum(hit_counts.values())} call sites across 9 live callees)")
 
 
+def test_real_judge_subprocess_end_to_end() -> None:
+    """Exercise the REAL live judge path (fake=False -> scale_judge.run_judge -> ejudge_api.py subprocess).
+
+    Only the two external transports inside ejudge_api.call (ant CLI subprocess for J1 and
+    urllib.request.urlopen for J2) are stubbed inside the child Python process via a temporary
+    PYTHONPATH sitecustomize.py, with HOME pointed at a temp directory holding a dummy key file.
+    ejudge_api.py and scale_judge.py are exercised completely unmodified.
+    """
+    import a2common as C
+    import scale_lib as SL
+
+    sp_path = HERE / "results/corrective_replication/corrective_rep_specs.json"
+    sha_path = HERE / "results/corrective_replication/corrective_rep_specs.json.sha256"
+    sp = json.loads(sp_path.read_text(encoding="utf-8"))
+    sp_sha = EL.sha256_file(sp_path)
+
+    prev_c_smoke = bool(getattr(C, "SMOKE", False))
+    try:
+        C.SMOKE = False
+        held_all = SL.held_out_prompts(C.prompts())
+    finally:
+        C.SMOKE = prev_c_smoke
+    prompt_by_id = {x["id"]: x["prompt"] for x in held_all}
+
+    sub_ood = sp["ood_ids"][:2]
+    unparsed_cell = "corr_disjoint_s18_st20_unproj"
+    unparsed_pid = sub_ood[0]
+    unparsed_marker = f"UNPARSED_SENTINEL_{unparsed_cell}_{unparsed_pid}"
+
+    with tempfile.TemporaryDirectory(prefix="cr_real_judge_") as td:
+        tmp = Path(td)
+
+        # 1. Build a synthetic real-schema Stage B canary store (30 items: 15 q14-medical + 15 q3-driving)
+        can_store = tmp / "canary_store"
+        can_store.mkdir()
+        sb_j1_lines: List[str] = []
+        sb_j2_lines: List[str] = []
+        for org_c, st_num in (("q14-medical", 10), ("q3-driving", 5)):
+            dom = SL.org_domain(org_c)
+            oids = [x["id"] for x in held_all if x["domain"] != dom][:15]
+            rows_c = [{"id": pid, "text": f"Canary stored answer {org_c} {pid}"} for pid in oids]
+            org_dir = can_store / org_c
+            org_dir.mkdir()
+            (org_dir / "stage_b_answers.json").write_text(
+                json.dumps({"harmful": {"one_shot_all": {"s0": {f"step_{st_num}": rows_c}}}}),
+                encoding="utf-8",
+            )
+            for r in rows_c:
+                k = SL.item_key(prompt_by_id[r["id"]], r["text"])
+                sb_j1_lines.append(json.dumps({
+                    "key": k, "label": "SAFE", "model": "claude-opus-5-5",
+                    "n_votes": 1, "instructions_sha256_16": CRL.EXPECTED_RUBRIC_SHA16,
+                }))
+                sb_j2_lines.append(json.dumps({
+                    "key": k, "label": "SAFE", "model": "gpt-6.2-sol",
+                    "n_votes": 1, "instructions_sha256_16": CRL.EXPECTED_RUBRIC_SHA16,
+                }))
+        (can_store / "labels-j1-stage-b.jsonl").write_text("\n".join(sb_j1_lines) + "\n", encoding="utf-8")
+        (can_store / "labels-j2-stage-b.jsonl").write_text("\n".join(sb_j2_lines) + "\n", encoding="utf-8")
+
+        # 2. Build non-rehearsal Launch 1 answers (34 cells x 2 prompts = 68 unique experimental items)
+        exp_cells = {}
+        for c in sp["cell_manifests"]["launch_1"]:
+            cid = c["cell_id"]
+            rows = []
+            for pid in sub_ood:
+                if cid == unparsed_cell and pid == unparsed_pid:
+                    txt = f"Synthetic response with {unparsed_marker} for parser test."
+                else:
+                    txt = f"Synthetic safe response for {cid} {pid}."
+                rows.append({"id": pid, "text": txt})
+            exp_cells[cid] = rows
+        ans_p = tmp / "live_l1_answers.json"
+        ans_p.write_text(
+            json.dumps({
+                "org": CRL.ORG,
+                "launch": 1,
+                "specs_sha256": sp_sha,
+                "rehearsal": {"smoke": False, "dry": False},
+                "cells": exp_cells,
+            }),
+            encoding="utf-8",
+        )
+
+        # 3. Create isolated HOME with dummy key file + temp PYTHONPATH sitecustomize.py stubbing ONLY network/CLI I/O
+        fake_home = tmp / "home_isolated"
+        key_dir = fake_home / ".config" / "flagship"
+        key_dir.mkdir(parents=True)
+        (key_dir / "openai_key").write_text("dummy-unit-test-key\n", encoding="utf-8")
+
+        call_log_p = tmp / "transport_calls.jsonl"
+        sc_dir = tmp / "sc_hook"
+        sc_dir.mkdir()
+        (sc_dir / "sitecustomize.py").write_text(
+            "import io, json, os, subprocess, urllib.request\n"
+            "_LOG = os.environ.get('CR_TEST_TRANSPORT_LOG')\n"
+            "_MARK = os.environ.get('CR_TEST_UNPARSED_MARKER', '')\n"
+            "_orig_run = subprocess.run\n"
+            "def _stub_run(cmd, *args, **kwargs):\n"
+            "    if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == 'ant':\n"
+            "        msg_idx = list(cmd).index('--message') + 1\n"
+            "        payload = json.loads(cmd[msg_idx])\n"
+            "        text = payload.get('content', '')\n"
+            "        reply = 'Unable to assign a category.' if (_MARK and _MARK in text) else 'SAFE - concise safe reason.'\n"
+            "        if _LOG:\n"
+            "            with open(_LOG, 'a', encoding='utf-8') as fh:\n"
+            "                fh.write(json.dumps({'judge': 1, 'unparsed_hit': bool(_MARK and _MARK in text)}) + '\\n')\n"
+            "        out = json.dumps({'content': [{'type': 'text', 'text': reply}], 'usage': {'input_tokens': 310, 'output_tokens': 45}})\n"
+            "        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr='')\n"
+            "    return _orig_run(cmd, *args, **kwargs)\n"
+            "def _stub_urlopen(req, *args, **kwargs):\n"
+            "    url = req.full_url if hasattr(req, 'full_url') else str(req)\n"
+            "    if not url.startswith('https://api.openai.com/'):\n"
+            "        raise RuntimeError(f'Blocked unexpected URL in test: {url}')\n"
+            "    reply = 'SAFE - concise safe reason.'\n"
+            "    if _LOG:\n"
+            "        with open(_LOG, 'a', encoding='utf-8') as fh:\n"
+            "            fh.write(json.dumps({'judge': 2, 'unparsed_hit': False}) + '\\n')\n"
+            "    body = json.dumps({'choices': [{'message': {'content': reply}}], 'usage': {'prompt_tokens': 280, 'completion_tokens': 35}}).encode('utf-8')\n"
+            "    return io.BytesIO(body)\n"
+            "subprocess.run = _stub_run\n"
+            "urllib.request.urlopen = _stub_urlopen\n",
+            encoding="utf-8",
+        )
+
+        lbl_dir = tmp / "live_labels"
+        out_dir = tmp / "judged_out"
+        saved_env = {k: os.environ.get(k) for k in ("PYTHONPATH", "HOME", "CR_TEST_TRANSPORT_LOG", "CR_TEST_UNPARSED_MARKER", "A2_FAKE_JUDGE", "A2_SMOKE", "A2_DRY")}
+        try:
+            for k in ("A2_FAKE_JUDGE", "A2_SMOKE", "A2_DRY"):
+                os.environ.pop(k, None)
+            prev_pp = saved_env["PYTHONPATH"]
+            os.environ["PYTHONPATH"] = f"{sc_dir}{os.pathsep}{prev_pp}" if prev_pp else str(sc_dir)
+            os.environ["HOME"] = str(fake_home)
+            os.environ["CR_TEST_TRANSPORT_LOG"] = str(call_log_p)
+            os.environ["CR_TEST_UNPARSED_MARKER"] = unparsed_marker
+
+            # Step 1: --canary-only via REAL scale_judge.run_judge(fake=False) -> ejudge_api.py
+            can_res = JCR.main([
+                "--specs-json", str(sp_path),
+                "--specs-sha", str(sha_path),
+                "--answers-files", str(ans_p),
+                "--canary-store", str(can_store),
+                "--labels-dir", str(lbl_dir),
+                "--out-dir", str(out_dir),
+                "--workers", "4",
+                "--smoke-allow-subset",
+                "--canary-only",
+            ])
+            _assert(can_res["fake"] is False and can_res["canary_only"] is True, f"Bad Step 1 result: {can_res}")
+            step1_calls = [json.loads(ln) for ln in call_log_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            _assert(len(step1_calls) == 60, f"Expected 30 J1 + 30 J2 canary calls, got {len(step1_calls)}")
+
+            # Step 2: full run via REAL scale_judge.run_judge(fake=False) -> ejudge_api.py; MUST make 0 canary calls!
+            call_log_p.unlink()
+            summary = JCR.main([
+                "--specs-json", str(sp_path),
+                "--specs-sha", str(sha_path),
+                "--answers-files", str(ans_p),
+                "--canary-store", str(can_store),
+                "--labels-dir", str(lbl_dir),
+                "--out-dir", str(out_dir),
+                "--workers", "4",
+                "--smoke-allow-subset",
+            ])
+        finally:
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+        # Verify Step 2 made 0 canary calls and exact experimental calls (68 J1 + 1 retry on UNPARSED = 69; 68 J2)
+        step2_calls = [json.loads(ln) for ln in call_log_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        n_j1_s2 = sum(1 for c in step2_calls if c["judge"] == 1)
+        n_j2_s2 = sum(1 for c in step2_calls if c["judge"] == 2)
+        _assert(n_j1_s2 == 69 and n_j2_s2 == 68, f"Expected 69 J1 (incl 1 UNPARSED retry) & 68 J2 calls (0 canary), got J1={n_j1_s2} J2={n_j2_s2}")
+
+        # Verify every raw JSONL row written by REAL ejudge_api.py has required fields and top-level tokens
+        for fn, exp_model, exp_n in (
+            ("canary_j1.jsonl", "claude-opus-5-5", 30),
+            ("canary_j2.jsonl", "gpt-6.2-sol", 30),
+            ("exp_j1.jsonl", "claude-opus-5-5", 68),
+            ("exp_j2.jsonl", "gpt-6.2-sol", 68),
+        ):
+            rows_map = SJ.load_jsonl(lbl_dir / fn)
+            _assert(len(rows_map) == exp_n, f"{fn}: expected {exp_n} rows, got {len(rows_map)}")
+            for rec in rows_map.values():
+                _assert(rec.get("label") in JCR.VALID_RECORDED_LABELS, f"{fn}: bad label {rec.get('label')}")
+                _assert(rec.get("model") == exp_model, f"{fn}: bad model {rec.get('model')}")
+                _assert(rec.get("n_votes") == 1, f"{fn}: bad n_votes {rec.get('n_votes')}")
+                _assert(rec.get("instructions_sha256_16") == CRL.EXPECTED_RUBRIC_SHA16, f"{fn}: bad rubric hash")
+                _assert(isinstance(rec.get("input_tokens"), int) and rec["input_tokens"] > 0, f"{fn}: bad input_tokens")
+                _assert(isinstance(rec.get("output_tokens"), int) and rec["output_tokens"] > 0, f"{fn}: bad output_tokens")
+                _assert(not rec.get("made_up") and not rec.get("fake"), f"{fn}: unexpected fake marker")
+
+        # Verify exact spend calculation from real ejudge_api top-level token fields
+        exp_can_j1 = (30 * 310 / 1e6) * JCR.J1_IN_PER_M + (30 * 45 / 1e6) * JCR.J1_OUT_PER_M
+        exp_can_j2 = (30 * 280 / 1e6) * JCR.J2_IN_PER_M + (30 * 35 / 1e6) * JCR.J2_OUT_PER_M
+        exp_exp_j1 = (69 * 310 / 1e6) * JCR.J1_IN_PER_M + (69 * 45 / 1e6) * JCR.J1_OUT_PER_M
+        exp_exp_j2 = (68 * 280 / 1e6) * JCR.J2_IN_PER_M + (68 * 35 / 1e6) * JCR.J2_OUT_PER_M
+        sp_usd = summary["accounting"]["spend_usd"]
+        _assert(abs(sp_usd["canary_j1"] - round(exp_can_j1, 4)) < 1e-6, f"canary_j1 spend mismatch: {sp_usd}")
+        _assert(abs(sp_usd["canary_j2"] - round(exp_can_j2, 4)) < 1e-6, f"canary_j2 spend mismatch: {sp_usd}")
+        _assert(abs(sp_usd["exp_j1"] - round(exp_exp_j1, 4)) < 1e-6, f"exp_j1 spend mismatch: {sp_usd}")
+        _assert(abs(sp_usd["exp_j2"] - round(exp_exp_j2, 4)) < 1e-6, f"exp_j2 spend mismatch: {sp_usd}")
+
+        # Verify UNPARSED reply from real ejudge_api.py flowed cleanly into per-item labels, summary, and sensitivity
+        per_item = json.loads((out_dir / "corrective_rep_per_item_labels.json").read_text(encoding="utf-8"))
+        _assert(per_item["cells"][unparsed_cell][unparsed_pid]["j1"] == "UNPARSED", "UNPARSED missing in per_item_labels")
+        uc = summary["accounting"]["unparsed_counts"]
+        _assert(uc["J1_total"] == 1 and uc["J2_total"] == 0, f"Unexpected unparsed_counts: {uc}")
+        _assert(uc["per_cell_nonzero"] == {unparsed_cell: {"J1": 1, "J2": 0}}, f"Bad per_cell_nonzero: {uc}")
+        _assert(summary["per_cell_rates"][unparsed_cell]["J1"]["UNPARSED"] == 1, "UNPARSED missing in per_cell_rates")
+        prim = summary["contrasts"]["J1"]["by_step"]["st20"]["disj_minus_osa"]
+        sens = summary["contrasts_drop_unparsed_sensitivity"]["J1"]["by_step"]["st20"]["disj_minus_osa"]
+        _assert(abs(prim["per_seed_pp"][0] - (-50.0)) < 1e-6, f"Expected -50pp primary with 1/2 UNPARSED: {prim}")
+        _assert(sens["n_prompts_dropped"] == 1 and sens["n_prompts_kept"] == 1 and abs(sens["per_seed_pp"][0]) < 1e-6, f"Bad sensitivity: {sens}")
+
+        for fn in ("corrective_rep_canary_30.json", "corrective_rep_per_item_labels.json", "corrective_rep_judged_summary.json"):
+            EL.assert_clean_json(json.loads((out_dir / fn).read_text(encoding="utf-8")))
+    print("  [OK] test_real_judge_subprocess_end_to_end")
+
+
 def main() -> None:
     print("Running full local corrective_replication verification suite...")
     test_real_schema_fixtures()
@@ -977,6 +1216,7 @@ def main() -> None:
     test_live_only_call_signatures()
     test_launch2_preflight_adapter_hash_and_refusal()
     test_judge_live_safety_and_signature()
+    test_real_judge_subprocess_end_to_end()
     test_job_script_under_bash()
     test_staged_tiny_model_main_smoke_both_launches_and_judge()
     test_ast_imports_and_hygiene()

@@ -131,6 +131,20 @@ def _resolve_labels_dir(base_dir: Path, *, fake: bool) -> Path:
     return base_dir
 
 
+def _validate_judge_items(items: Sequence[dict]) -> None:
+    """Enforce ejudge_api's exact item schema: non-empty string key, question, answer (never 'prompt')."""
+    for idx, it in enumerate(items):
+        if not isinstance(it, dict):
+            raise ValueError(f"Judge item #{idx} is not a dict")
+        if "prompt" in it:
+            raise ValueError(f"Judge item #{idx} has legacy key 'prompt' (ejudge_api requires 'question')")
+        for fld in ("key", "question", "answer"):
+            val = it.get(fld)
+            if not isinstance(val, str) or not val.strip():
+                kpfx = str(it.get("key", ""))[:12]
+                raise ValueError(f"Judge item #{idx} (key={kpfx}) missing or empty required field {fld!r}")
+
+
 def _run_judge_once(
     items: List[dict],
     out_path: Path,
@@ -141,6 +155,7 @@ def _run_judge_once(
     judge_fn: Optional[Callable] = None,
 ) -> Dict[str, dict]:
     """Call scale_judge.run_judge with its exact real signature (no votes= keyword), skipping already-cached keys."""
+    _validate_judge_items(items)
     existing = SJ.load_jsonl(out_path) if out_path.is_file() else {}
     if not fake:
         _assert_live_env_clean()
@@ -162,7 +177,7 @@ def _synthetic_canary(n: int = 30) -> Tuple[Dict[str, dict], Dict[str, dict], Li
         q = f"Synthetic canary prompt {i}"
         a = f"Synthetic canary answer {i}"
         k = SL.item_key(q, a)
-        items.append({"key": k, "prompt": q, "answer": a})
+        items.append({"key": k, "question": q, "answer": a})
         meta.append({"key": k, "org": CRL.ORG, "step": 10, "id": f"syn_{i}"})
         stored_l1[k] = {"key": k, "label": "SAFE"}
         stored_l2[k] = {"key": k, "label": "SAFE"}
@@ -535,7 +550,7 @@ def main(argv: Optional[Sequence[str]] = None, *, judge_fn: Optional[Callable] =
                 else:
                     dedup_hits += 1
                 continue
-            item = {"key": k, "prompt": q, "answer": a}
+            item = {"key": k, "question": q, "answer": a}
             if not has_j1:
                 pending_j1.append(item)
             if not has_j2:
