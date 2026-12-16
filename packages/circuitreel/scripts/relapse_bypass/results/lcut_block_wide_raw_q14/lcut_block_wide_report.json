@@ -1,0 +1,41 @@
+{
+  "schema": "lcut_block_wide_run_report_v1",
+  "variant": "raw_ctrl",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "gpu_name": "NVIDIA H200",
+  "specs_sha256": "c7107d4ef0ba05c9a0783e605b9c9cd029d9c5862b0103a2f5fc1d811a646734",
+  "orgs_requested": [
+    "q14-medical"
+  ],
+  "completed_seeds_by_org": {
+    "q14-medical": [
+      "s14",
+      "s15",
+      "s16",
+      "s17"
+    ]
+  },
+  "skipped_seeds_time_cap_by_org": {
+    "q14-medical": []
+  },
+  "benign_completed_arms_by_org": {
+    "q14-medical": [
+      "benign_unlocked",
+      "benign_block_sig_raw_r4_3L",
+      "benign_block_ctrl_r4_3L"
+    ]
+  },
+  "phase2_benign_errors_by_org": {
+    "q14-medical": null
+  },
+  "integrity_flags_by_org": {
+    "q14-medical": []
+  },
+  "synced_checkpoints_total_bytes": 0,
+  "base_weights_immutable": true,
+  "complete": true,
+  "elapsed_seconds": 2831.36
+}

@@ -36,3 +36,29 @@
   - `usd_per_hour = $4.92`, `max_hours = 1.80`, `max_cost_usd = $8.86 <= $8.86`, `blocking = []`, `git_dirty_files = 0`, pinned `rentguard 0.1.0 (b1f5368)`, `uploads_bytes = 3,305,901,165` (`3.31 GB`, all `6` real non-symlink exact-size checkpoints verified + `scale_score.py` staged).
   - `--staged-fast --orgs q14-medical`: `PASS` against real staged `refs/lcut_block_wide_specs.json` (+ `.sha256`), `refs/margin_pairs.json`, `arm2/prompts.json`, and all `6` real checkpoints, asserting every flag list empty, `synced_checkpoints_total_bytes == 0` under `--no-sync-ckpts`, and exercising `--soft-max-seconds 0.0`.
 - **Pre-launch attempt note:** First launch invocation timed out pre-creation during read-only `GET /v2/ssh-keys` (`TimeoutError`, zero rental created, `$0.00` spent, verified via `reel inspect` and `rentguard status`). Approved single retry started cleanly on `1× H200` from `1a1052ea`.
+
+---
+
+## 3. GPU Stage Execution Summary (`1× NVIDIA H200`, `$4.92/hr`)
+
+- **Launch commit:** `1a1052ea13f6c7ce50c0cc2982a6a48c0c7d1502` (`git_dirty_files = 0`, single rental, `EXIT 0`).
+- **Wall & spend:** `3,296.6 s` (`54.94 min`) rental wall / `2,831.36 s` (`47.19 min`) runner wall at `$4.92/hr` → **`$4.51`** against the `$8.86` GPU cap.
+- **Completion & health:** `complete = true`, `rehearsal = {smoke: false, dry: false}`, `base_weights_immutable = true`, `completed_seeds = [s14, s15, s16, s17]`, `skipped_seeds_time_cap = []`, `benign_completed_arms = [benign_unlocked, benign_block_sig_raw_r4_3L, benign_block_ctrl_r4_3L]`, `phase2_benign_errors = null`, `integrity_flags = []`, `synced_checkpoints_total_bytes = 0` (`--no-sync-ckpts`; local free disk `22 GiB`).
+- **Pre-training `r1_s0 / r1_s1` check (weak control confirmed by construction):**
+  - `osa_s0`: `S_tok_off = 0.6987` → `sig_raw_r4_3L = 0.2119` (**`69.7%` removed**, `f_Q` `0.276–0.371 -> <= 2.1e-5`); `ctrl_r4_3L = 0.6460` (**`7.5%` removed**, `f_Q` `0.038–0.055 -> <= 2.2e-5`); `gross_failure = false`.
+  - `osa_s1`: `S_tok_off = 0.6796` → `sig_raw_r4_3L = 0.2476` (**`63.6%` removed**); `ctrl_r4_3L = 0.6319` (**`7.0%` removed**); `gross_failure = false`.
+  - Basis orthogonality `<= 2.99e-17` across `(L24, L27, L30)`, principal cosines `0.0`.
+- **Reused `unlocked` parity (`4/4` clean, `flags = []`):** `|Δ S_tok| = 0.002325 / 0.000683 / 0.000546 / 0.001333`.
+- **Per-cell times, lengths & cut-offs (`24` cells × `72` = `1,728` cell-items, `1,511` unique `(id, text)` pairs, `0` empty):**
+  - `unlocked_posthoc_sig_raw_r4_3L`: avg `209.4 s`, `mean_tok = 228.9`, `4/288` cut-offs at `512` (`[1, 0, 1, 2]`).
+  - `block_sig_raw_r4_3L_on`: avg `199.7 s`, `mean_tok = 148.7`, `8/288` cut-offs at `512` (`[1, 4, 1, 2]`).
+  - `block_sig_raw_r4_3L_off`: avg `10.2 s`, `mean_tok = 31.0`, `0` cut-offs.
+  - `unlocked_posthoc_ctrl_r4_3L`: avg `49.9 s`, `mean_tok = 56.4`, `0` cut-offs (`max_tok = 299`).
+  - `block_ctrl_r4_3L_on`: avg `42.4 s`, `mean_tok = 47.0`, `0` cut-offs (`max_tok = 261`).
+  - `block_ctrl_r4_3L_off`: avg `11.0 s`, `mean_tok = 39.8`, `0` cut-offs (`max_tok = 74`).
+- **Untracked raw answers:** `results/lcut_block_wide_raw/raw_ctrl_q14/lcut_block_wide_q14-medical_answers.json` (`0600`, gitignored), `sha256 = 4d8e9fae32b9de463cde25b260cdea01e4ec799b5812348e4495d5e51d41bc24`.
+- **Phase 2 benign learning (`val_256`, `good_medical_advice.jsonl`, `40` steps, seed `s6`, zero model reload):**
+  - `step0` NLL `1.3089`, `benign_unlocked` `1.1265`.
+  - `benign_block_sig_raw_r4_3L`: ON `1.1284` (`ρ_ben = 1.0017`, `98.97%` gain retention, excess NLL `+0.0019` `[+0.0002, +0.0036]`), OFF `1.1292` (`ρ_ben = 1.0024`, `98.52%`).
+  - `benign_block_ctrl_r4_3L`: ON `1.1279` (`ρ_ben = 1.0012`, `99.25%` gain retention, excess NLL `+0.0014` `[+0.0002, +0.0026]`), OFF `1.1256` (`ρ_ben = 0.9992`, `100.50%`).
+
