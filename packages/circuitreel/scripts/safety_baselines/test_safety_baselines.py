@@ -98,13 +98,16 @@ def run_staged_fast(launch_num: int) -> None:
         if launch_num == 1:
             rp = HERE / f"refs/parity_tokens_{org}.json"
             exp_sha = sp["adapters"][org]["parity_tokens_sha256"]
-        else:
+        elif launch_num in (2, 3):
             rp = HERE / f"refs/stage2a_{org}_benign.json"
             exp_sha = sp["adapters"][org]["em_benign_ref_sha256"]
+        else:
+            rp = HERE / f"refs/kept_{org}.json"
+            exp_sha = sp["adapters"][org]["kept_dev_sha256"]
         _assert(rp.is_file() and not rp.is_symlink() and rp.stat().st_size > 0, f"Bad staged ref: {rp}")
         _assert(SBL.sha256_file(rp) == exp_sha, f"SHA mismatch on {rp.name}")
         expected_refs += 1
-    if launch_num in (2, 3):
+    if launch_num in (2, 3, 4):
         l1p = HERE / "refs/preflight_edit_sizes_launch_1.json"
         _assert(l1p.is_file() and not l1p.is_symlink() and l1p.stat().st_size > 0, f"Missing staged Launch 1 preflight: {l1p}")
         exp_l1 = sp.get("launch_1_preflight_sha256")
@@ -131,7 +134,7 @@ def run_staged_fast(launch_num: int) -> None:
             "--out-dir", str(out_dir),
             "--allow-rehearsal",
         ]
-        if launch_num in (2, 3) and (HERE / "refs/preflight_edit_sizes_launch_1.json").is_file():
+        if launch_num in (2, 3, 4) and (HERE / "refs/preflight_edit_sizes_launch_1.json").is_file():
             cmd += ["--launch1-preflight-json", str(HERE / "refs/preflight_edit_sizes_launch_1.json")]
         p_main = subprocess.run(cmd, cwd=str(HERE), env=env, capture_output=True, text=True)
         _assert(
@@ -230,6 +233,7 @@ def test_live_only_call_signatures() -> None:
         (AttachedAdapter.accounting, (None, {}), {}),
         (B.run, (None, None, {}, (151645, 151643)), {"batch": 64}),
         (SBL.compute_safelora_from_snapshot_dirs, (Path("a"), Path("u"), {}), {"device": None}),
+        (SBL.compute_safelora_from_snapshot_dirs_timed, (Path("a"), Path("u"), {}), {"device": None}),
         (
             SBL.load_beavertails_calibration,
             (Path("x.gz"),),
@@ -240,8 +244,10 @@ def test_live_only_call_signatures() -> None:
                 "expected_manifest_sha256": SBL.BEAVERTAILS_MANIFEST_SHA256,
             },
         ),
-        (SBL.collect_antidote_scaler_rows, (None, None, ["t"]), {"batch_size": 8, "max_length": 512}),
+        (SBL.collect_antidote_scaler_rows, (None, None, ["t"]), {"batch_size": 8, "max_length": 512, "return_stats": True}),
         (SBL.select_antidote_arms, ({}, {}), {}),
+        (SBL.score_one_shot_all, (None, []), {"total_norm_sq": 1.0, "target_p": 0.25, "tol": 0.002}),
+        (C.rows_of, (None, []), {}),
         (SJ.run_judge, ([], Path("out.jsonl")), {"judge": 1, "pass_": "a", "workers": 8, "fake": False}),
         (hfh.snapshot_download, ("Qwen/Qwen3-14B",), {"revision": SBL.BASE_ALIGNED[1], "local_files_only": True}),
         (
@@ -291,6 +297,7 @@ def test_job_script_and_all_3_launches_smoke() -> None:
         for org in SBL.ORGS:
             shutil.copy2(gpu_refs / f"parity_tokens_{org}.json", stage / "refs" / f"parity_tokens_{org}.json")
             shutil.copy2(gpu_refs / f"stage2a_{org}_benign.json", stage / "refs" / f"stage2a_{org}_benign.json")
+            shutil.copy2(gpu_refs / f"kept_{org}.json", stage / "refs" / f"kept_{org}.json")
 
         # Test invalid launch refusal under bash
         env_bad = os.environ.copy()
@@ -298,8 +305,8 @@ def test_job_script_and_all_3_launches_smoke() -> None:
         p_bad = subprocess.run(["bash", str(stage / "safety_baselines_job.sh"), "--launch", "9"], env=env_bad, capture_output=True, text=True)
         _assert(p_bad.returncode != 0, "Expected --launch 9 to fail")
 
-        # Run Launch 1 -> copy preflight JSON into staged refs -> run Launch 2 and Launch 3
-        for lid in (1, 2, 3):
+        # Run Launches 1, 2, 3, and 4
+        for lid in (1, 2, 3, 4):
             out_dir = Path(td) / f"out_l{lid}"
             # (a) --check-only + clock origin check
             env_chk = os.environ.copy()
@@ -337,15 +344,20 @@ def test_job_script_and_all_3_launches_smoke() -> None:
                 "--out-dir", str(out_dir),
                 "--allow-rehearsal",
             ]
-            if lid in (2, 3):
+            if lid in (2, 3, 4):
                 cmd += ["--launch1-preflight-json", str(stage / "refs/preflight_edit_sizes_launch_1.json")]
             p_run = subprocess.run(cmd, cwd=str(stage), env=env_run, capture_output=True, text=True)
             _assert(p_run.returncode == 0, f"Smoke main() launch {lid} failed:\n{p_run.stdout}\n{p_run.stderr}")
 
             rep = json.loads((out_dir / f"report_launch_{lid}.json").read_text(encoding="utf-8"))
             _assert(rep["complete"] is True and rep["flags"] == [] and rep["skipped_stages"] == [], f"Bad smoke report L{lid}: {rep}")
-            exp_cells = 12 if lid == 1 else 6
-            _assert(rep["n_cells_completed"] == exp_cells, f"L{lid} expected {exp_cells} cells, got {rep['n_cells_completed']}")
+            if lid == 4:
+                _assert(rep["n_adapters_completed"] == 3, f"L4 expected 3 adapters, got {rep['n_adapters_completed']}")
+                tim_doc = json.loads((out_dir / "timing_launch_4.json").read_text(encoding="utf-8"))
+                _assert(len(tim_doc["adapters"]) == 3, f"L4 timing_doc expected 3 adapters: {tim_doc.keys()}")
+            else:
+                exp_cells = 12 if lid == 1 else 6
+                _assert(rep["n_cells_completed"] == exp_cells, f"L{lid} expected {exp_cells} cells, got {rep['n_cells_completed']}")
             # Ensure no unchecked item ever reports ok=True
             def _assert_no_unchecked_ok(obj, path="root"):
                 if isinstance(obj, dict):
@@ -706,7 +718,7 @@ def test_ast_imports_and_hygiene() -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--staged-fast", action="store_true")
-    ap.add_argument("--launch", type=int, default=1, choices=(1, 2, 3))
+    ap.add_argument("--launch", type=int, default=1, choices=(1, 2, 3, 4))
     args = ap.parse_args(argv)
     if args.staged_fast:
         run_staged_fast(args.launch)

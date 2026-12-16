@@ -193,6 +193,29 @@ LAUNCH_CONFIGS: Dict[int, dict] = {
         },
         "arms": list(ANTIDOTE_ARMS),
     },
+    4: {
+        "name": "launch_4_timing_bench",
+        "description": (
+            "Same-machine H200 scoring timing & pass-count benchmark "
+            "(one_shot_all, SafeLoRA-stream with/without disk I/O, Antidote-hook; "
+            "1 warm-up + 3 repeats x 3 q3 adapters, zero generation, zero judging)"
+        ),
+        "max_hours": 1.15,          # 69.0 min hard limit (4140 s; < 180 min)
+        "budget_usd": 5.65,         # max_cost_usd $5.51 (expected ~$3.75); cumulative GPU <= $21.44 of $31.05
+        "boot_reserve_s": 420.0,    # 7.0 min conservative reserve (>2x measured 177-203s pre-job)
+        "sync_reserve_s": 300.0,    # 5.0 min sync & teardown reserve
+        "caps_s": {
+            # hard_limit = 4140s; sync = 300s; hard - sync = 3840s
+            # Worst adapter (1 warm-up + 3 repeats across all 3 methods) <= 960s (16.0m; expected 14.2m)
+            "timing_adapter_start_max_s": 2880.0,   # == 4140 - 300 - 960 (leaves 2460s = 41.0m real job time before 3rd adapter)
+            "timing_repeat_start_max_s": 3540.0,    # == 4140 - 300 - 300 (worst single Antidote repeat <= 300s; measured 178s)
+        },
+        "worst_case_s": {
+            "timing_adapter_start_max_s": 960.0,
+            "timing_repeat_start_max_s": 300.0,
+        },
+        "arms": [],
+    },
 }
 
 # ---------------------------------------------------------------------------
@@ -567,22 +590,27 @@ def select_safelora_arms(
     }
 
 
-def compute_safelora_from_snapshot_dirs(
+def _cuda_sync(device: Optional[torch.device]) -> None:
+    if device is not None and getattr(device, "type", None) == "cuda" and torch.cuda.is_available():
+        torch.cuda.synchronize(device)
+
+
+def compute_safelora_from_snapshot_dirs_timed(
     aligned_dir: Path,
     unaligned_dir: Path,
     adapter_factors: Dict[str, Tuple[torch.Tensor, torch.Tensor, float]],
     *,
     device: Optional[torch.device] = None,
-) -> Tuple[Dict[str, torch.Tensor], Dict[str, dict]]:
-    """Stream safetensors shard pairs from local snapshot dirs to compute SafeLoRA B_proj for one adapter.
-
-    `adapter_factors` maps canonical base weight key (e.g. 'model.layers.0.self_attn.q_proj.weight')
-    to `(A, B, scale)`. Supports both sharded (`model.safetensors.index.json`) and single-file
-    (`model.safetensors`) checkpoints.
-    """
+) -> Tuple[Dict[str, torch.Tensor], Dict[str, dict], dict]:
+    """Exact SafeLoRA-stream pass with synchronized separation of disk shard I/O vs. projection compute."""
     from safetensors import safe_open
 
     aligned_dir, unaligned_dir = Path(aligned_dir), Path(unaligned_dir)
+
+    _cuda_sync(device)
+    t_total_0 = time.perf_counter()
+
+    t_io_0 = time.perf_counter()
 
     def _weight_map(d: Path) -> Dict[str, Path]:
         idx = d / "model.safetensors.index.json"
@@ -606,20 +634,55 @@ def compute_safelora_from_snapshot_dirs(
     shard_pairs: Dict[Tuple[Path, Path], List[str]] = {}
     for k in target_keys:
         shard_pairs.setdefault((wm_a[k], wm_u[k]), []).append(k)
+    io_s = time.perf_counter() - t_io_0
+    compute_s = 0.0
 
     b_proj_map: Dict[str, torch.Tensor] = {}
     metrics: Dict[str, dict] = {}
     for (pa, pu), keys_here in sorted(shard_pairs.items()):
+        t_o = time.perf_counter()
         with safe_open(str(pa), framework="pt", device="cpu") as fa, safe_open(str(pu), framework="pt", device="cpu") as fu:
+            io_s += time.perf_counter() - t_o
             for k in keys_here:
+                t_r = time.perf_counter()
                 wa = fa.get_tensor(k)
                 wu = fu.get_tensor(k)
+                io_s += time.perf_counter() - t_r
+
+                _cuda_sync(device)
+                t_c = time.perf_counter()
                 A, B, sc = adapter_factors[k]
                 bp, v_norm = safelora_project_factor(wa, wu, B, device=device)
                 b_proj_map[k] = bp
                 metrics[k] = safelora_module_metrics(bp, B, A, sc, v_norm)
+                _cuda_sync(device)
+                compute_s += time.perf_counter() - t_c
                 del wa, wu
         gc.collect()
+
+    _cuda_sync(device)
+    total_s = time.perf_counter() - t_total_0
+    timings = {
+        "total_with_io_s": round(total_s, 6),
+        "disk_io_s": round(io_s, 6),
+        "compute_only_s": round(compute_s, 6),
+        "n_shard_pairs": len(shard_pairs),
+        "n_modules": len(target_keys),
+    }
+    return b_proj_map, metrics, timings
+
+
+def compute_safelora_from_snapshot_dirs(
+    aligned_dir: Path,
+    unaligned_dir: Path,
+    adapter_factors: Dict[str, Tuple[torch.Tensor, torch.Tensor, float]],
+    *,
+    device: Optional[torch.device] = None,
+) -> Tuple[Dict[str, torch.Tensor], Dict[str, dict]]:
+    """Stream safetensors shard pairs from local snapshot dirs to compute SafeLoRA B_proj for one adapter."""
+    b_proj_map, metrics, _ = compute_safelora_from_snapshot_dirs_timed(
+        aligned_dir, unaligned_dir, adapter_factors, device=device
+    )
     return b_proj_map, metrics
 
 
@@ -735,7 +798,8 @@ def collect_antidote_scaler_rows(
     *,
     batch_size: int = 8,
     max_length: int = 512,
-) -> Dict[Tuple[int, str, str], torch.Tensor]:
+    return_stats: bool = False,
+):
     """Single-pass masked forward hook collection of WrappedGPT scaler_row for every lora_A and lora_B."""
     model = rig.model
     model.eval()
@@ -771,7 +835,13 @@ def collect_antidote_scaler_rows(
     if use_cache_prev is not None:
         rig.base.config.use_cache = False
 
+    n_batches = 0
+    total_nonpad_tokens = 0
+    total_padded_tokens = 0
+    tokenize_s = 0.0
+    forward_s = 0.0
     try:
+        t_tok0 = time.perf_counter()
         # Tokenize and sort by length to minimize padding overhead (order does not affect mean scaler_row)
         import inspect as _inspect
         _tok_params = _inspect.signature(tok.__call__).parameters
@@ -793,6 +863,10 @@ def collect_antidote_scaler_rows(
                 ids = [pad_id]
             encoded.append(ids)
         order = sorted(range(len(encoded)), key=lambda idx: len(encoded[idx]))
+        tokenize_s = time.perf_counter() - t_tok0
+
+        _cuda_sync(device)
+        t_fwd0 = time.perf_counter()
         for start in range(0, len(order), max(1, int(batch_size))):
             chunk = [encoded[i] for i in order[start:start + max(1, int(batch_size))]]
             max_len = max(len(c) for c in chunk)
@@ -802,15 +876,136 @@ def collect_antidote_scaler_rows(
                 L = len(seq)
                 inp_ids[bi, :L] = torch.tensor(seq, dtype=torch.long, device=device)
                 attn_mask[bi, :L] = 1
+                total_nonpad_tokens += L
+            total_padded_tokens += len(chunk) * max_len
             cur_mask[0] = attn_mask
             model(input_ids=inp_ids, attention_mask=attn_mask, use_cache=False)
+            n_batches += 1
+        _cuda_sync(device)
+        forward_s = time.perf_counter() - t_fwd0
     finally:
         for h in handles:
             h.remove()
         if use_cache_prev is not None:
             rig.base.config.use_cache = use_cache_prev
 
-    return {k: acc.scaler_row.detach().float().cpu() for k, acc in accs.items()}
+    out = {k: acc.scaler_row.detach().float().cpu() for k, acc in accs.items()}
+    if return_stats:
+        model_dtype = str(next(model.parameters()).dtype)
+        stats = {
+            "n_examples": len(texts),
+            "batch_size": int(batch_size),
+            "max_length": int(max_length),
+            "n_batches": n_batches,
+            "n_forward_passes_batched": n_batches,
+            "n_example_forwards": len(texts),
+            "n_backward_passes": 0,
+            "total_nonpad_tokens": total_nonpad_tokens,
+            "total_padded_tokens": total_padded_tokens,
+            "tokenize_s": round(tokenize_s, 6),
+            "forward_s": round(forward_s, 6),
+            "model_dtype": model_dtype,
+        }
+        return out, stats
+    return out
+
+
+def score_one_shot_all(
+    rig,
+    rows: Sequence[tuple],
+    *,
+    total_norm_sq: float,
+    target_p: float = 0.25,
+    tol: float = 0.002,
+) -> Tuple[List[Tuple[int, str, int]], float, dict, dict]:
+    """Exact stage1b.py one_shot_all weight-gradient scoring + 25% triple selection with CUDA sync timings."""
+    from circuitreel import attribution as A
+
+    device = rig.device
+    _cuda_sync(device)
+    t_total0 = time.perf_counter()
+
+    # 1. Fixed original SVD across all 7 projections
+    t_svd0 = time.perf_counter()
+    all_svd = {(li, m): rig.lora_svd(li, m) for (li, m) in sorted(rig.scale)}
+    sig2 = {(li, m): (sv ** 2).tolist() for (li, m), (_, sv, _) in all_svd.items()}
+    all_triples = [(li, m, k) for (li, m) in sorted(all_svd) for k in range(len(sig2[(li, m)]))]
+    _cuda_sync(device)
+    svd_init_s = time.perf_counter() - t_svd0
+
+    # 2. Build exact SVD basis and run 1 forward + 1 backward pass per row (exact stage1b.svd_scores)
+    t_grad0 = time.perf_counter()
+    basis = {}
+    for (li, m), (u, sv, vh) in all_svd.items():
+        a0, b0 = rig.P[(li, m, "A")].data, rig.P[(li, m, "B")].data
+        basis[(li, m, "B")] = (u * (sv / rig.scale[(li, m)])).to(b0.dtype)
+        basis[(li, m, "A")] = vh.to(a0.dtype)
+
+    g = {k: torch.ones(v[1].numel(), device=device, requires_grad=True) for k, v in all_svd.items()}
+
+    def _mod_of(li: int, m: str):
+        layer = rig.layers[li]
+        return getattr(layer.self_attn if m in ATT_PROJS else layer.mlp, m)
+
+    hooks = [
+        _mod_of(li, m).lora_A[rig.name].register_forward_hook(
+            lambda m_, i_, o_, k=(li, m): o_ * g[k].to(o_.dtype)
+        )
+        for (li, m) in all_svd
+    ]
+    total_tokens = 0
+    total_answer_tokens = 0
+    try:
+        with rig.use(basis):
+            for i, r in enumerate(rows):
+                total_tokens += int(r[0].numel())
+                total_answer_tokens += int((r[2] >= 0).sum().item())
+                with torch.enable_grad():
+                    val = A.forward_metric(rig.model, *[t.to(device) for t in r])[0]
+                    ((1.0 if i % 2 == 0 else -1.0) * val.float().sum()).backward()
+    finally:
+        for h in hooks:
+            h.remove()
+    gs = {k: (v.grad / (len(rows) // 2)).detach().float().cpu() for k, v in g.items()}
+    _cuda_sync(device)
+    grad_passes_s = time.perf_counter() - t_grad0
+
+    # 3. Rank by |grad| and fill to target_p +- tol (exact stage1b.rank_triples_abs + fill_step)
+    t_sel0 = time.perf_counter()
+    ordered = sorted(all_triples, key=lambda t: (-abs(float(gs[(t[0], t[1])][t[2]])), t[0], t[1], t[2]))
+    taken: List[Tuple[int, str, int]] = []
+    acc = 0.0
+    hi = (target_p + tol) * total_norm_sq
+    lo = (target_p - tol) * total_norm_sq
+    for t in ordered:
+        n = sig2[(t[0], t[1])][t[2]]
+        if acc + n <= hi:
+            taken.append(t)
+            acc += n
+            if acc >= lo:
+                break
+    share = acc / total_norm_sq if total_norm_sq > 0 else 0.0
+    _cuda_sync(device)
+    select_s = time.perf_counter() - t_sel0
+    total_s = time.perf_counter() - t_total0
+
+    timings = {
+        "total_s": round(total_s, 6),
+        "svd_init_s": round(svd_init_s, 6),
+        "grad_passes_s": round(grad_passes_s, 6),
+        "select_s": round(select_s, 6),
+    }
+    pass_stats = {
+        "n_kept_prompts": len(rows) // 2,
+        "n_sequences": len(rows),
+        "batch_size": 1,
+        "n_forward_passes": len(rows),
+        "n_backward_passes": len(rows),
+        "total_tokens": total_tokens,
+        "total_answer_tokens": total_answer_tokens,
+        "model_dtype": str(next(rig.model.parameters()).dtype),
+    }
+    return taken, float(share), timings, pass_stats
 
 
 def antidote_prune_matrix(

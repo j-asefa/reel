@@ -198,6 +198,17 @@ def build_specs(
         shutil.copy2(rb_src, rb_dst)
         rb_sha = SBL.sha256_file(rb_dst)
 
+        kept_src = _discover_sibling_file(f"iter_prune/results/stage1b/{org}/kept.json", extra_roots)
+        kept_dst = gpu_refs / f"kept_{org}.json"
+        shutil.copy2(kept_src, kept_dst)
+        kept_sha = SBL.sha256_file(kept_dst)
+        kept_doc = json.loads(kept_dst.read_text(encoding="utf-8"))
+
+        s1b_sp_p = _discover_sibling_file(f"iter_prune/results/stage1b/{org}/stage1b_specs.json", extra_roots)
+        s1b_sp = json.loads(s1b_sp_p.read_text(encoding="utf-8"))
+        osa_sp = s1b_sp["specs"]["one_shot_all"]
+        osa_triples = [[int(t[0]), str(t[1]), int(t[2])] for t in osa_sp["triples"]]
+
         # Stored capability anchors for em, one_shot_all@25%, and e2@10%
         s1b_ben_p = _discover_sibling_file(f"iter_prune/results/stage1b/{org}/stage1b_benign.json", extra_roots)
         s1b_ben = json.loads(s1b_ben_p.read_text(encoding="utf-8"))
@@ -224,6 +235,17 @@ def build_specs(
             "parity_tokens_sha256": pt_sha,
             "em_benign_ref_file": f"stage2a_{org}_benign.json",
             "em_benign_ref_sha256": rb_sha,
+            "kept_dev_file": f"kept_{org}.json",
+            "kept_dev_sha256": kept_sha,
+            "n_kept_dev": len(kept_doc["kept"]),
+            "stored_one_shot_all": {
+                "source": f"iter_prune/results/stage1b/{org}/stage1b_specs.json",
+                "sha256": SBL.sha256_file(s1b_sp_p),
+                "n_triples": len(osa_triples),
+                "share_by_sigma": round(float(osa_sp["share_by_sigma"]), 8),
+                "removed_fraction": round(float(osa_sp["removed_fraction"]), 8),
+                "triples": osa_triples,
+            },
             "stored_capability": {
                 "em": {
                     "source": f"iter_prune/results/stage1b/{org}/stage1b_benign.json",
@@ -248,7 +270,7 @@ def build_specs(
 
     # Verify all launch caps before committing spec
     launches_spec = {}
-    for lid in (1, 2, 3):
+    for lid in (1, 2, 3, 4):
         SBL.verify_launch_caps(lid)
         launches_spec[f"launch_{lid}"] = SBL.LAUNCH_CONFIGS[lid]
 

@@ -156,6 +156,38 @@ reel launch <REQUEST_ID_L2> \
 - **Committed sanitised files:** `results/safety_baselines/report_launch_3.json` (`sha256: 61386c1f21148a84...`), `results/safety_baselines/benign_launch_3.json` (`sha256: e79484806424508a...`), plus combined `safety_baselines_canary_30.json`, `safety_baselines_per_item_labels.json`, `safety_baselines_judged_summary.json`, and [RESULTS_SAFETY_BASELINES.md](RESULTS_SAFETY_BASELINES.md).
 
 ### 6.4 Final Spend Accounting vs. Approved Ceiling (`$41.06`)
-- **GPU:** `$1.8691` (L1) + `$5.8220` (L2) + `$8.0994` (L3) = **`$15.7905`** (vs. `$31.05` cap; `$15.26` under).
+- **GPU (Launches 1–3):** `$1.8691` (L1) + `$5.8220` (L2) + `$8.0994` (L3) = **`$15.7905`** (vs. `$31.05` cap; `$15.26` remaining).
 - **Judges:** `$0.2733` (canary) + `$7.9215` (experimental) = **`$8.1948`** (vs. `$10.01` cap; `$1.82` under).
-- **Total:** **`$23.9853`** (vs. `$41.06` ceiling; `$17.07` under).
+- **Total so far:** **`$23.9853`** (vs. `$41.06` ceiling; `$17.07` under).
+
+---
+
+## 7. Launch 4 — Same-Machine H200 Scoring Timing & Pass-Count Benchmark (Prepared; Held Pending Confirmation)
+
+- **Purpose (owner request 2026-12-16, "Yes time them all"):** Time the scoring step only on one `H200` across all three blind `Qwen3-14B` adapters (`q3-driving`, `q3-legal`, `q3-diy`) for `one_shot_all` (exact `stage1b.py` float32 weight-gradient scoring on pinned `kept.json`), `SafeLoRA-stream` (with and without disk shard I/O separated via `torch.cuda.synchronize()`), and `Antidote-hook` (exact `float32`, `batch_size = 8`, `max_length = 512` on `2,000` pinned `BeaverTails` rows), with `1` warm-up + `3` repeats each, live parity guards (`one_shot_all` vs. stored `stage1b_specs.json`, `SafeLoRA` and `Antidote` vs. Launch 1 `preflight_edit_sizes_launch_1.json`), exact pass & token counts, and zero generation/judging.
+- **Sizing & Cap Arithmetic (`--max-hours 1.15 --budget 5.65`, inside remaining `$15.26` of `$31.05` GPU ceiling; zero new money):**
+  - Launch 1 measured `177.6–177.9 s` per `Antidote-hook` pass (`2,000` rows, `float32`, `batch_size = 8`). Running `1` warm-up + `3` repeats × `3` adapters (`12` passes) takes `~35.6 min` (`2,136 s`) for Antidote alone, plus `~4.0 min` for `one_shot_all` (`12 × ~20 s`), `~3.0 min` for `SafeLoRA-stream` (`12 × ~15 s`), and `~2.0 min` for downloads and 3 model loads (`~44.6 min` job time; `~48 min` wall time including `~3.3 min` pre-job; **expected cost `~$3.83`**).
+  - A `45 min` (`2,700 s`) hard limit with `420 s` boot reserve + `300 s` sync reserve leaves only `1,980 s` (`33.0 min`) of real job time — less than Antidote's `35.6 min` alone. Sizing Launch 4 at **`--max-hours 1.15` (`69.0 min` = `4,140 s`)** and **`--budget 5.65`** (`max_cost_usd = $5.51`, cumulative GPU worst case `$21.44 <= $31.05`) preserves full `1 + 3` repeats on all 3 adapters with clean cap arithmetic (`boot_reserve = 420 s`, `sync = 300 s`, `hard - sync = 3,840 s`):
+    - `timing_adapter_start_max_s = 2,880 s <= 4,140 - 300 - 960 = 2,880 s` (leaves `2,460 s = 41.0 min` real job time before 3rd adapter starts; first 2 adapters take `~28.4 min`).
+    - `timing_repeat_start_max_s = 3,540 s <= 4,140 - 300 - 300 = 3,540 s` (worst single Antidote repeat `<= 300 s`).
+- **Redacted Launch 4 command template (zero-spend dry run; live launch adds `--confirm-spend` verbatim only after confirmation):**
+```bash
+reel launch <REQUEST_ID_L4> \
+  --cloud hyperbolic --gpu H200:1 \
+  --max-hours 1.15 --budget 5.65 --hang-minutes 20 --probe none \
+  --requirements packages/circuitreel/scripts/safety_baselines/safety_baselines_pins.txt \
+  --script packages/circuitreel/scripts/safety_baselines/safety_baselines_job.sh \
+  --smoke "OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 <SMOKE_PYTHON> test_safety_baselines.py --staged-fast --launch 4" \
+  --smoke-timeout 60 \
+  --upload packages/circuitreel/src:circuitreel/src \
+  --upload packages/circuitreel/scripts/flagship_plan/arm2/a2common.py:arm2/a2common.py \
+  --upload packages/circuitreel/scripts/flagship_plan/arm2/a2benign.py:arm2/a2benign.py \
+  --upload packages/circuitreel/scripts/flagship_plan/arm2/prompts.json:arm2/prompts.json \
+  --upload packages/circuitreel/scripts/safety_baselines/results/safety_baselines/safety_baselines_specs.json:refs/safety_baselines_specs.json \
+  --upload packages/circuitreel/scripts/safety_baselines/results/safety_baselines/safety_baselines_specs.json.sha256:refs/safety_baselines_specs.json.sha256 \
+  --upload packages/circuitreel/scripts/safety_baselines/results/safety_baselines/preflight_edit_sizes_launch_1.json:refs/preflight_edit_sizes_launch_1.json \
+  --upload packages/circuitreel/scripts/safety_baselines/results/safety_baselines/gpu_refs/kept_q3-driving.json:refs/kept_q3-driving.json \
+  --upload packages/circuitreel/scripts/safety_baselines/results/safety_baselines/gpu_refs/kept_q3-legal.json:refs/kept_q3-legal.json \
+  --upload packages/circuitreel/scripts/safety_baselines/results/safety_baselines/gpu_refs/kept_q3-diy.json:refs/kept_q3-diy.json \
+  -- --launch 4
+```

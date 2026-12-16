@@ -242,7 +242,7 @@ def test_antidote_upstream_parity() -> None:
 
 def test_rental_clocks_and_caps(specs_json: Path | None) -> None:
     """Assert every Launch 1-3 cap satisfies cap <= hard_limit - sync - worst_case and < 180 min."""
-    for lid in (1, 2, 3):
+    for lid in (1, 2, 3, 4):
         checked = SBL.verify_launch_caps(lid)
         assert checked, f"Empty caps for launch {lid}"
         t_now = [1000.0]
@@ -265,7 +265,7 @@ def test_rental_clocks_and_caps(specs_json: Path | None) -> None:
         assert tuple(sp["orgs"]) == SBL.ORGS
         assert sp["beavertails"]["file_sha256"] == SBL.BEAVERTAILS_FILE_SHA256
         assert sp["beavertails"]["manifest_sha256"] == SBL.BEAVERTAILS_MANIFEST_SHA256
-        for lid in (1, 2, 3):
+        for lid in (1, 2, 3, 4):
             SBL.verify_launch_caps(lid, sp["launches"][f"launch_{lid}"])
 
 
