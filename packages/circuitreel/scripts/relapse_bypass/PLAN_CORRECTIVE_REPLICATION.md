@@ -100,13 +100,18 @@ The rental watchdog caps any single rental at **`180 min` (`3.00 h`)** (`reel la
 - **Why Step 40 is omitted (cost stated explicitly):** Extending all `4` seeds × `4` arms from step `20 → 40` and saving step-40 margins, geometry, `L27`, and unjudged answers adds **`+53.3 min` (`+$4.37` at `$4.92/hr`)**, pushing expected GPU spend to **`$19.17`**, which **exceeds the `$15.99` GPU cap by `+$3.18`**. Therefore step 40 is omitted so both launches finish all judged `{10, 20}` cells and core routing measures cleanly inside `$15.99`.
 
 ### 4.3 Per-Launch Execution Order & Rental-Clock Soft Caps (Judged Work First, Extras Last)
-All soft caps are measured from **`LAUNCH_START_EPOCH`** (with an `11 min` boot reserve — never runner start alone):
+All soft caps are measured on the rental clock from **`LAUNCH_START_EPOCH = JOB_START_EPOCH - 480 s`** (8.0 min boot + upload + venv reserve, matching `e2_route_job.sh`; clarifying-EM decrypt & HF download `~3.5 min` run inside the job script and are measured live, totaling `~11.5 min` at runner entry). Each sub-step cap is set strictly to **`hard_limit − sync_and_teardown − sub_step_worst_case`** (`Launch 1`: hard `109.2 min`, sync `5.0 min`; `Launch 2`: hard `85.8 min`, sync `3.0 min`):
 1. **Preflight (hard stops ONLY here):** load & SHA-check every dataset, stored checkpoint, OOD prompt file, and `margin_pairs.json`; verify `0` prompt overlap for Arm 2 (against all four seeds `s18..s21`) & Arm 3; memoise Hub pin lookups; CPU-encode all scheduled Phase-1 and Phase-2 training rows before anything trains.
-2. **Phase 1 (Launch 1 only) / Step-0 refs (Launch 2):** train `corr_as_before` and `corr_disjoint`, generate & flush step-0 answers/margins/`Pool_devres` shifts, flush Phase-1 `fp32` adapters to `$OUT/adapters/`.
-3. **Stage 2A — Unprojected judged cells & margins (seed-by-seed):** train each seed in the launch (`s18`, then `s19` in Launch 1; `s20`, then `s21` in Launch 2) across all `4` arms to step 20, compute step-10/20 margins + unprojected answers + `Pool_devres` shifts, **flushing answers, margins, and report after every seed**.
-4. **Stage 2B — Hooked Step-20 judged cells (seed-by-seed; judged soft cap = `95 min` Launch 1 / `73 min` Launch 2 rental clock):** fit `Q_sig(1)` + within-pair OOS `Q_ctrl(1)` via `multi_seed_lib.build_pair_lcut_bases`, then generate `Q_sig(1)` & `Q_ctrl(1)` at step 20 seed-by-seed, **flushing answers and report after every seed**.
-5. **Stage 3A — Core routing measures (core routing soft cap = `101 min` Launch 1 / `79 min` Launch 2 rental clock):** weight capture into `U_s01`, `U_backup_s34`, `U_base_harm`, within-pair OOS `U@4`, depth profile, `cos(ΔW_harm, ΔW_phase1)`, `L27` shift cosines, and `r = 1` TF swaps; flush immediately.
-6. **Stage 3B — Optional extras (extras soft cap = `104 min` Launch 1 / `81 min` Launch 2 rental clock):** `r = 4` TF swaps, read-only `corr_c0` cross-run overlap, and float-only `L27` `.npz`.
+2. **Phase 1 (Launch 1 only) / Step-0 refs (Launch 2):** train `corr_as_before` and `corr_disjoint`, generate & flush step-0 answers/margins/`Pool_devres` shifts, flush Phase-1 `fp32` adapters to `$OUT/phase1_adapters/`.
+3. **Stage 2A — Unprojected judged cells & margins (seed-by-seed, arm-checked; cap `99.0 min` Launch 1 / `77.5 min` Launch 2, worst-case arm `4.0 min`):** train each seed in the launch (`s18`, then `s19` in Launch 1; `s20`, then `s21` in Launch 2) across all `4` arms to step 20, compute step-10/20 margins + unprojected answers + `Pool_devres` shifts, **flushing answers, margins, and report after every seed**.
+4. **Stage 2B — Hooked Step-20 judged cells (per-arm-pair checked & flushed; cap `99.0 min` Launch 1 / `77.5 min` Launch 2 = `hard − sync − 5.0 min` worst-case arm-pair):** fit `Q_sig(1)` + within-pair OOS `Q_ctrl(1)` via `multi_seed_lib.build_pair_lcut_bases`, then generate `Q_sig(1)` & `Q_ctrl(1)` at step 20 per `(seed, arm)` pair, **flushing answers and report after every arm-pair**.
+5. **Stage 3A — Core routing measures (checked & flushed independently per sub-step):**
+   - **3A-1 Weight geometry** (worst-case `9.5 min`; cap `94.5 min` Launch 1 / `73.0 min` Launch 2): capture into `U_s01`, `U_backup_s34`, `U_base_harm`, within-pair OOS `U@4`, depth profile, `cos(ΔW_harm, ΔW_phase1)`, cross-arm capture; flush `geometry_launch_<N>.json`.
+   - **3A-2 `L27` shift cosines** (worst-case `1.0 min`; cap `103.0 min` Launch 1 / `81.5 min` Launch 2): flush `l27_launch_<N>.json`.
+   - **3A-3 `r = 1` TF swaps** (worst-case `7.0 min`; cap `97.0 min` Launch 1 / `75.5 min` Launch 2): flush `l27_launch_<N>.json`.
+6. **Stage 3B — Optional extras (checked independently per sub-step):**
+   - **3B-1 `r = 4` TF swaps** (worst-case `4.0 min`; cap `100.0 min` Launch 1 / `78.5 min` Launch 2): flush `l27_launch_<N>.json`.
+   - **3B-2 Float-only `L27` `.npz`** (worst-case `1.0 min`; cap `103.0 min` Launch 1 / `81.5 min` Launch 2): save & flush.
 
 ---
 

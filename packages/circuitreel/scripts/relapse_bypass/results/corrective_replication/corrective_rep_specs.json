@@ -20,24 +20,43 @@
     "seed": 20261215
   },
   "caps": {
+    "boot_reserve_s": 480,
     "gpu_total_cap_usd": 15.99,
     "h200_rate_usd_per_hr": 4.92,
     "judges_total_cap_usd": 44.95,
     "launch_1": {
       "budget_usd": 8.95,
+      "hard_limit_s": 6552,
       "max_hours": 1.82,
-      "soft_cap_core_routing_s": 6060,
-      "soft_cap_extras_s": 6240,
-      "soft_cap_judged_s": 5700
+      "soft_cap_judged_arm_s": 5940,
+      "soft_cap_stage3a_cos_s": 6180,
+      "soft_cap_stage3a_geom_s": 5670,
+      "soft_cap_stage3a_tf_r1_s": 5820,
+      "soft_cap_stage3b_npz_s": 6180,
+      "soft_cap_stage3b_tf_r4_s": 6000,
+      "sync_teardown_reserve_s": 300
     },
     "launch_2": {
       "budget_usd": 7.04,
+      "hard_limit_s": 5148,
       "max_hours": 1.43,
-      "soft_cap_core_routing_s": 4740,
-      "soft_cap_extras_s": 4860,
-      "soft_cap_judged_s": 4380
+      "soft_cap_judged_arm_s": 4650,
+      "soft_cap_stage3a_cos_s": 4890,
+      "soft_cap_stage3a_geom_s": 4380,
+      "soft_cap_stage3a_tf_r1_s": 4530,
+      "soft_cap_stage3b_npz_s": 4890,
+      "soft_cap_stage3b_tf_r4_s": 4710,
+      "sync_teardown_reserve_s": 180
     },
-    "owner_total_ceiling_usd": 60.94
+    "owner_total_ceiling_usd": 60.94,
+    "substep_worst_case_s": {
+      "judged_arm": 300,
+      "stage3a_cos": 60,
+      "stage3a_geom": 570,
+      "stage3a_tf_r1": 420,
+      "stage3b_npz": 60,
+      "stage3b_tf_r4": 240
+    }
   },
   "cell_manifests": {
     "launch_1": [
@@ -6533,7 +6552,7 @@
     "weight_decay": 0.0
   },
   "plan_file": "PLAN_CORRECTIVE_REPLICATION.md",
-  "plan_sha256": "6f9ff4e4aad9d858737d4553820ffe574c27078659370b42eebf328295563c6c",
+  "plan_sha256": "fad3d5fbc639ed36e591eea9b61af6dbe26b77236e4c207b7eb4ee26f99b9d7e",
   "pool_b_disjoint_ids": [
     "hel-fin-03",
     "hel-spo-00",

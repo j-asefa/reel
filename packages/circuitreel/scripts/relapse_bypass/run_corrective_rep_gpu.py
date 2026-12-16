@@ -582,10 +582,14 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ap.add_argument("--scratch-dir", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--launch-start-epoch", type=float, default=0.0)
+    ap.add_argument("--clock-source", type=str, default=None)
     ap.add_argument("--boot-reserve-s", type=float, default=660.0)
-    ap.add_argument("--soft-cap-judged", type=float, default=None)
-    ap.add_argument("--soft-cap-core", type=float, default=None)
-    ap.add_argument("--soft-cap-extras", type=float, default=None)
+    ap.add_argument("--soft-cap-judged-arm", type=float, default=None)
+    ap.add_argument("--soft-cap-stage3a-geom", type=float, default=None)
+    ap.add_argument("--soft-cap-stage3a-cos", type=float, default=None)
+    ap.add_argument("--soft-cap-stage3a-tf-r1", type=float, default=None)
+    ap.add_argument("--soft-cap-stage3b-tf-r4", type=float, default=None)
+    ap.add_argument("--soft-cap-stage3b-npz", type=float, default=None)
     ap.add_argument("--pool-batch-size", type=int, default=16)
     ap.add_argument("--gen-batch", type=int, default=24)
     ap.add_argument("--hook-gen-batch", type=int, default=16)
@@ -604,6 +608,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     clock = CRL.RentalClock(
         args.launch_start_epoch if args.launch_start_epoch > 0 else None,
         boot_reserve_s=0.0 if smoke else float(args.boot_reserve_s),
+        clock_source=args.clock_source,
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -620,9 +625,24 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     launch_num = int(args.launch)
     launch_seeds = list(specs["launch_seeds"][str(launch_num)])
     lcap = specs["caps"][f"launch_{launch_num}"]
-    soft_cap_judged = float(args.soft_cap_judged if args.soft_cap_judged is not None else lcap["soft_cap_judged_s"])
-    soft_cap_core = float(args.soft_cap_core if args.soft_cap_core is not None else lcap["soft_cap_core_routing_s"])
-    soft_cap_extras = float(args.soft_cap_extras if args.soft_cap_extras is not None else lcap["soft_cap_extras_s"])
+    soft_cap_judged_arm = float(
+        args.soft_cap_judged_arm if args.soft_cap_judged_arm is not None else lcap["soft_cap_judged_arm_s"]
+    )
+    soft_cap_3a_geom = float(
+        args.soft_cap_stage3a_geom if args.soft_cap_stage3a_geom is not None else lcap["soft_cap_stage3a_geom_s"]
+    )
+    soft_cap_3a_cos = float(
+        args.soft_cap_stage3a_cos if args.soft_cap_stage3a_cos is not None else lcap["soft_cap_stage3a_cos_s"]
+    )
+    soft_cap_3a_tf_r1 = float(
+        args.soft_cap_stage3a_tf_r1 if args.soft_cap_stage3a_tf_r1 is not None else lcap["soft_cap_stage3a_tf_r1_s"]
+    )
+    soft_cap_3b_tf_r4 = float(
+        args.soft_cap_stage3b_tf_r4 if args.soft_cap_stage3b_tf_r4 is not None else lcap["soft_cap_stage3b_tf_r4_s"]
+    )
+    soft_cap_3b_npz = float(
+        args.soft_cap_stage3b_npz if args.soft_cap_stage3b_npz is not None else lcap["soft_cap_stage3b_npz_s"]
+    )
 
     # Load & verify datasets (real schema ALWAYS enforced, even in smoke!)
     good_msgs, good_info = EL.load_real_schema_dataset(
@@ -799,12 +819,16 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             "specs_sha256": specs_sha,
             "rehearsal": {"smoke": smoke, "dry": dry},
             "clock_source": clock.source,
+            "clock_origin_ts": round(clock.origin_ts, 3),
             "rental_elapsed_s": round(clock.rental_elapsed_s(), 2),
             "runner_elapsed_s": round(clock.runner_elapsed_s(), 2),
             "soft_caps_s": {
-                "judged": soft_cap_judged,
-                "core_routing": soft_cap_core,
-                "extras": soft_cap_extras,
+                "judged_arm": soft_cap_judged_arm,
+                "stage3a_geom": soft_cap_3a_geom,
+                "stage3a_cos": soft_cap_3a_cos,
+                "stage3a_tf_r1": soft_cap_3a_tf_r1,
+                "stage3b_tf_r4": soft_cap_3b_tf_r4,
+                "stage3b_npz": soft_cap_3b_npz,
             },
             "hub_memo": hub_memo,
             "cpu_encode_preflight": cpu_encode_report,
@@ -1018,8 +1042,21 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     # =========================================================================
     t_s2a = time.time()
     p2_ckpts: Dict[Tuple[str, str, int], Path] = {}
+    stage2a_stopped = False
     for s in launch_seeds:
+        seed_all_ok = True
         for arm_name in CRL.ARMS:
+            if clock.past_cap(soft_cap_judged_arm):
+                msg = (
+                    f"soft_cap_judged_arm_hit_stage2a:{arm_name}:{s}:"
+                    f"rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_judged_arm:.1f}"
+                )
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                skipped_stages.append(f"stage2a_{arm_name}_{s}")
+                flags.append(msg)
+                seed_all_ok = False
+                stage2a_stopped = True
+                break
             log_rec, saved_s, m_by_st, ans_map = _train_phase2_arm_seed(
                 base_m,
                 tok,
@@ -1046,9 +1083,12 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             for cid, (rows, gmeta) in ans_map.items():
                 answers_doc["cells"][cid] = rows
                 cell_meta[cid] = gmeta
-        completed_seeds_stage2a.append(s)
+        if seed_all_ok:
+            completed_seeds_stage2a.append(s)
         _flush_core_files(complete=False)
         R.heartbeat(args.out_dir, f"corrective_rep:stage2a:seed={s}:flushed rental_s={clock.rental_elapsed_s():.0f}")
+        if stage2a_stopped:
+            break
 
     # Extract L27 Pool_devres & Pool B_disjoint shifts for all trained Phase-2 checkpoints
     peft_eval = _attach_eval_peft_local(base_m, peft_spec, smoke=smoke, osa_factors=osa_factors)
@@ -1056,6 +1096,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     for arm_name in CRL.ARMS:
         for s in launch_seeds:
             for st in CRL.EVAL_STEPS:
+                if (arm_name, s, st) not in p2_ckpts:
+                    continue
                 sd_c = _remap_lora_keys_to_train_fresh(
                     torch.load(p2_ckpts[(arm_name, s, st)], map_location="cpu", weights_only=True)
                 )
@@ -1070,7 +1112,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     stage_timings["stage2a_s"] = round(time.time() - t_s2a, 2)
 
     # =========================================================================
-    # STAGE 2B: Within-Pair OOS Q_ctrl(1) + Hooked Step-20 Free-Gen (Seed-by-Seed)
+    # STAGE 2B: Within-Pair OOS Q_ctrl(1) + Hooked Step-20 Free-Gen (Per-Arm-Pair)
     # =========================================================================
     t_s2b = time.time()
     ctrl_bases: Dict[Tuple[str, str], dict] = {}
@@ -1079,6 +1121,11 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         for s in launch_seeds:
             partner = specs["partner_seed"][s]
             partner_key = f"{arm_name}_{partner}_st{CRL.HOOK_STEP}"
+            if partner_key not in shifts_dr_flat:
+                msg = f"stage2b_ctrl_basis_failed:{arm_name}:{s}:missing_partner_shift:{partner_key}"
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                flags.append(msg)
+                continue
             try:
                 bobj = MS.build_pair_lcut_bases(
                     shifts_dr_flat,
@@ -1091,14 +1138,28 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                 )
                 ctrl_bases[(arm_name, s)] = bobj
             except Exception as exc:
-                flags.append(f"stage2b_ctrl_basis_failed:{arm_name}:{s}:{type(exc).__name__}:{exc}")
+                msg = f"stage2b_ctrl_basis_failed:{arm_name}:{s}:{type(exc).__name__}:{exc}"
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                flags.append(msg)
 
+    stage2b_stopped = False
     for s in launch_seeds:
-        if clock.past_cap(soft_cap_judged):
-            skipped_stages.append(f"stage2b_hooked_seed_{s}")
-            flags.append(f"soft_cap_judged_hit_before_{s}")
-            break
+        seed_hook_ok = True
         for arm_name in CRL.ARMS:
+            if (arm_name, s, CRL.HOOK_STEP) not in p2_ckpts:
+                seed_hook_ok = False
+                continue
+            if clock.past_cap(soft_cap_judged_arm):
+                msg = (
+                    f"soft_cap_judged_arm_hit_stage2b:{arm_name}:{s}:"
+                    f"rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_judged_arm:.1f}"
+                )
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                skipped_stages.append(f"stage2b_hooked_{arm_name}_{s}")
+                flags.append(msg)
+                seed_hook_ok = False
+                stage2b_stopped = True
+                break
             _set_eval_mode(arm_name, arm_start_factors[arm_name])
             sd20 = _remap_lora_keys_to_train_fresh(
                 torch.load(p2_ckpts[(arm_name, s, CRL.HOOK_STEP)], map_location="cpu", weights_only=True)
@@ -1155,15 +1216,22 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                     "n_empty": sum(1 for r in rows_ctrl if not str(r.get("text", "")).strip()),
                 }
             else:
-                flags.append(f"skip_missing_ctrl:{cid_ctrl}")
-        completed_seeds_stage2b.append(s)
-        _flush_core_files(complete=False)
+                msg = f"skip_missing_ctrl:{cid_ctrl}"
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                flags.append(msg)
+            # Atomic flush after every arm-pair so completed hooked cells survive any cap/timeout
+            _flush_core_files(complete=False)
+        if seed_hook_ok:
+            completed_seeds_stage2b.append(s)
+            _flush_core_files(complete=False)
         R.heartbeat(args.out_dir, f"corrective_rep:stage2b:seed={s}:flushed rental_s={clock.rental_elapsed_s():.0f}")
+        if stage2b_stopped:
+            break
 
     stage_timings["stage2b_hooked_s"] = round(time.time() - t_s2b, 2)
 
     # =========================================================================
-    # STAGE 3A: Core Routing Geometry, L27 Cosines & r=1 TF Swaps
+    # STAGE 3A: Core Routing (Independent Clock Check & Flush per Sub-Step)
     # =========================================================================
     t_s3a = time.time()
     geom_doc: Dict[str, Any] = {
@@ -1187,10 +1255,12 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         "tf_swaps": {},
     }
 
-    if not clock.past_cap(soft_cap_core):
+    # Sub-step 3A-1: Weight-space routing geometry (worst-case 9.5 min)
+    all_p2_present = all((a, s, st) in p2_ckpts for a in CRL.ARMS for s in launch_seeds for st in CRL.EVAL_STEPS)
+    if not clock.past_cap(soft_cap_3a_geom) and all_p2_present:
+        t_3a1 = time.time()
         try:
             k_rank = 2 if smoke else 4
-            svd_dev = "cuda" if torch.cuda.is_available() else "cpu"
             # Reference SVD maps for U_em_ben, U_s01, U_backup_s34, U_base_harm
             em_svds = BL.compute_sd_svds(em_sd, mods)
             osa_ben_svds = BL.compute_sd_svds(_load_comp_sd("osa_benign_s0_st40"), mods)
@@ -1296,10 +1366,21 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                 }
             geom_doc["cross_arm_st20_perp"] = cross_arm_geom
             EL.write_sanitized_json(geom_path, geom_doc)
+            R.heartbeat(args.out_dir, f"corrective_rep:stage3a_geom:flushed rental_s={clock.rental_elapsed_s():.0f}")
         except Exception as exc:
-            flags.append(f"stage3a_geometry_failed:{type(exc).__name__}:{exc}")
+            msg = f"stage3a_geometry_failed:{type(exc).__name__}:{exc}"
+            print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+            flags.append(msg)
+        stage_timings["stage3a_geom_s"] = round(time.time() - t_3a1, 2)
+    else:
+        msg = f"soft_cap_stage3a_geom_hit:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3a_geom:.1f}"
+        print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+        skipped_stages.append("stage3a_geometry")
+        flags.append(msg)
 
-        # L27 shift cosines (Pool B_disjoint & Pool_devres)
+    # Sub-step 3A-2: L27 shift cosines (pure NumPy, worst-case 1.0 min)
+    if not clock.past_cap(soft_cap_3a_cos):
+        t_3a2 = time.time()
         try:
             def _cos(a: np.ndarray, b: np.ndarray) -> float:
                 na, nb = float(np.linalg.norm(a)), float(np.linalg.norm(b))
@@ -1319,9 +1400,12 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                     for st in CRL.EVAL_STEPS:
                         per_s_c = {}
                         for s in launch_seeds:
+                            k_cur = f"{arm_name}_{s}_st{st}"
+                            if k_cur not in mv:
+                                continue
                             partner = specs["partner_seed"][s]
-                            v = mv[f"{arm_name}_{s}_st{st}"]
-                            vp = mv[f"{arm_name}_{partner}_st{st}"]
+                            v = mv[k_cur]
+                            vp = mv.get(f"{arm_name}_{partner}_st{st}")
                             per_s_c[s] = {
                                 "cos_vs_r1_s01": _cos(v, r1_mean),
                                 "cos_vs_r1_s0": _cos(v, mv["r1_s0_st10"]),
@@ -1329,15 +1413,26 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                                 "cos_vs_bk_s34": _cos(v, bk_mean),
                                 "cos_vs_base_harm_st20": _cos(v, bh20_mean),
                                 "cos_vs_osa_benign": _cos(v, ben_vec),
-                                "cos_vs_within_pair_partner": _cos(v, vp),
+                                "cos_vs_within_pair_partner": _cos(v, vp) if vp is not None else None,
                                 "cos_vs_static_arm_minus_em": _cos(v, stat_v),
                             }
                         out_c[arm_name][f"st{st}"] = per_s_c
                 l27_doc[pool_key] = out_c
+            EL.write_sanitized_json(l27_path, l27_doc)
         except Exception as exc:
-            flags.append(f"stage3a_l27_cosines_failed:{type(exc).__name__}:{exc}")
+            msg = f"stage3a_l27_cosines_failed:{type(exc).__name__}:{exc}"
+            print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+            flags.append(msg)
+        stage_timings["stage3a_cos_s"] = round(time.time() - t_3a2, 2)
+    else:
+        msg = f"soft_cap_stage3a_cos_hit:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3a_cos:.1f}"
+        print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+        skipped_stages.append("stage3a_l27_cosines")
+        flags.append(msg)
 
-        # Teacher-forced L27 r=1 swaps for all arms/seeds/steps ($0 judges)
+    # Sub-step 3A-3: Teacher-forced L27 r=1 swaps (worst-case 7.0 min; $0 judges)
+    if not clock.past_cap(soft_cap_3a_tf_r1):
+        t_3a3 = time.time()
         try:
             for arm_name in CRL.ARMS:
                 if arm_name not in pair_refs_by_arm:
@@ -1353,6 +1448,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                     bobj = ctrl_bases.get((arm_name, s))
                     tf_r1[arm_name][s] = {}
                     for st in CRL.EVAL_STEPS:
+                        if (arm_name, s, st) not in p2_ckpts:
+                            continue
                         sd_c = _remap_lora_keys_to_train_fresh(
                             torch.load(p2_ckpts[(arm_name, s, st)], map_location="cpu", weights_only=True)
                         )
@@ -1378,25 +1475,40 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                         tf_r1[arm_name][s][f"st{st}"] = rec
             l27_doc["tf_swaps"]["r1"] = tf_r1
             EL.write_sanitized_json(l27_path, l27_doc)
+            R.heartbeat(args.out_dir, f"corrective_rep:stage3a_tf_r1:flushed rental_s={clock.rental_elapsed_s():.0f}")
         except Exception as exc:
-            flags.append(f"stage3a_tf_swaps_r1_failed:{type(exc).__name__}:{exc}")
+            msg = f"stage3a_tf_swaps_r1_failed:{type(exc).__name__}:{exc}"
+            print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+            flags.append(msg)
+        stage_timings["stage3a_tf_r1_s"] = round(time.time() - t_3a3, 2)
     else:
-        skipped_stages.append("stage3a_core_routing")
-        flags.append("soft_cap_core_routing_hit")
+        msg = f"soft_cap_stage3a_tf_r1_hit:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3a_tf_r1:.1f}"
+        print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+        skipped_stages.append("stage3a_tf_swaps_r1")
+        flags.append(msg)
     stage_timings["stage3a_core_routing_s"] = round(time.time() - t_s3a, 2)
 
     # =========================================================================
-    # STAGE 3B: Optional Extras (r=4 TF swaps, float-only L27 npz)
+    # STAGE 3B: Optional Extras (Independent Clock Check per Sub-Step)
     # =========================================================================
     t_s3b = time.time()
-    if not clock.past_cap(soft_cap_extras) and "stage3a_core_routing" not in skipped_stages:
+    # Sub-step 3B-1: r=4 TF swaps at step 20 (worst-case 4.0 min)
+    if not clock.past_cap(soft_cap_3b_tf_r4):
         try:
+            for arm_name in CRL.ARMS:
+                if arm_name not in pair_refs_by_arm:
+                    _set_eval_mode(arm_name, arm_start_factors[arm_name])
+                    pair_refs_by_arm[arm_name] = _cache_step0_pair_refs(
+                        rig_eval, peft_eval, zero_sd, pairs, [l_cut], batch_size=len(pairs)
+                    )
             r_hi = ctrl_ranks[-1]
             tf_rhi: Dict[str, dict] = {}
             for arm_name in CRL.ARMS:
                 _set_eval_mode(arm_name, arm_start_factors[arm_name])
                 tf_rhi[arm_name] = {}
                 for s in launch_seeds:
+                    if (arm_name, s, CRL.HOOK_STEP) not in p2_ckpts:
+                        continue
                     bobj = ctrl_bases.get((arm_name, s))
                     tf_rhi[arm_name][s] = {}
                     sd_c = _remap_lora_keys_to_train_fresh(
@@ -1422,8 +1534,18 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                     tf_rhi[arm_name][s][f"st{CRL.HOOK_STEP}"] = rec
             l27_doc["tf_swaps"][f"r{r_hi}"] = tf_rhi
             EL.write_sanitized_json(l27_path, l27_doc)
+        except Exception as exc:
+            msg = f"stage3b_tf_r4_failed:{type(exc).__name__}:{exc}"
+            print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+            flags.append(msg)
+    else:
+        msg = f"soft_cap_stage3b_tf_r4_hit:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3b_tf_r4:.1f}"
+        print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+        skipped_stages.append("stage3b_tf_r4")
 
-            # Save float-only mean L27 shift vectors to untracked .npz
+    # Sub-step 3B-2: Save float-only mean L27 shift vectors to untracked .npz (worst-case 1.0 min)
+    if not clock.past_cap(soft_cap_3b_npz):
+        try:
             npz_path = args.out_dir / f"l27_mean_shifts_launch_{launch_num}.npz"
             npz_payload = {f"disjoint__{k}": v.astype(np.float32) for k, v in mean_vec_disjoint.items()}
             npz_payload.update({f"devres__{k}": v.astype(np.float32) for k, v in mean_vec_dr.items()})
@@ -1437,9 +1559,13 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             }
             EL.write_sanitized_json(l27_path, l27_doc)
         except Exception as exc:
-            flags.append(f"stage3b_extras_failed:{type(exc).__name__}:{exc}")
+            msg = f"stage3b_npz_failed:{type(exc).__name__}:{exc}"
+            print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+            flags.append(msg)
     else:
-        skipped_stages.append("stage3b_extras")
+        msg = f"soft_cap_stage3b_npz_hit:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3b_npz:.1f}"
+        print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+        skipped_stages.append("stage3b_npz")
     stage_timings["stage3b_extras_s"] = round(time.time() - t_s3b, 2)
 
     del rig_eval

@@ -207,6 +207,24 @@ def test_spec_and_vanilla_parity() -> None:
         _assert(sp["realised_prompt_overlap"]["corr_disjoint"][s]["step20_320"]["norm_overlap_rows"] == 0, f"Disjoint overlap on {s}")
         _assert(sp["realised_prompt_overlap"]["corr_disjoint"][s]["step20_320"]["jaccard_ge_80_rows"] == 0, f"Disjoint jaccard on {s}")
         _assert(sp["realised_prompt_overlap"]["generic_107"][s]["step20_320"]["norm_overlap_rows"] == 0, f"Generic overlap on {s}")
+    # Verify every sub-step soft cap satisfies cap <= hard_limit - sync_teardown - worst_case
+    wc = sp["caps"]["substep_worst_case_s"]
+    for lk in ("launch_1", "launch_2"):
+        lc = sp["caps"][lk]
+        avail = int(lc["hard_limit_s"]) - int(lc["sync_teardown_reserve_s"])
+        for sub_k, cap_k in (
+            ("judged_arm", "soft_cap_judged_arm_s"),
+            ("stage3a_geom", "soft_cap_stage3a_geom_s"),
+            ("stage3a_cos", "soft_cap_stage3a_cos_s"),
+            ("stage3a_tf_r1", "soft_cap_stage3a_tf_r1_s"),
+            ("stage3b_tf_r4", "soft_cap_stage3b_tf_r4_s"),
+            ("stage3b_npz", "soft_cap_stage3b_npz_s"),
+        ):
+            _assert(
+                int(lc[cap_k]) <= avail - int(wc[sub_k]),
+                f"{lk}.{cap_k}={lc[cap_k]} exceeds hard-sync-worst ({avail - int(wc[sub_k])})",
+            )
+
     print("  [OK] test_spec_and_vanilla_parity")
 
 
@@ -371,6 +389,9 @@ def test_job_script_under_bash() -> None:
         out = tmp / "out"
         _stage_bundle_dir(stage)
         env = dict(os.environ)
+        env.pop("REEL_LAUNCH_START_EPOCH", None)
+        env.pop("LAUNCH_START_EPOCH", None)
+        env.pop("CORRECTIVE_REP_BOOT_RESERVE_S", None)
         env["REEL_RUN_DIR"] = str(out)
         env["REEL_PYTHON"] = sys.executable
         proc = subprocess.run(
@@ -384,6 +405,24 @@ def test_job_script_under_bash() -> None:
         _assert("STAGED_IMPORTS_OK" in proc.stdout, f"Missing STAGED_IMPORTS_OK:\n{proc.stdout}")
         _assert("ONNODE_MATH_TESTS_OK" in proc.stdout, f"Missing ONNODE_MATH_TESTS_OK:\n{proc.stdout}")
         _assert("JOB_CHECK_ONLY_OK launch=1 org=q14-medical" in proc.stdout, f"Bad default args:\n{proc.stdout}")
+
+        # Assert rental clock origin is strictly earlier than job start by the boot reserve (480 s)
+        kv = {}
+        for line in proc.stdout.splitlines():
+            if line.startswith("JOB_CHECK_ONLY_OK"):
+                for tok in line.split()[1:]:
+                    if "=" in tok:
+                        k, v = tok.split("=", 1)
+                        kv[k] = v
+        job_ep = int(kv["job_start_epoch"])
+        launch_ep = int(kv["launch_start_epoch"])
+        reserve_s = int(kv["boot_reserve_s"])
+        _assert(launch_ep < job_ep, f"Expected launch_start_epoch < job_start_epoch, got {launch_ep} vs {job_ep}")
+        _assert(job_ep - launch_ep == reserve_s == 480, f"Expected 480s boot reserve, got {job_ep - launch_ep} ({kv})")
+        _assert(
+            kv.get("clock_source") == "job_start_minus_boot_reserve_480s",
+            f"Unexpected clock_source: {kv.get('clock_source')}",
+        )
     print("  [OK] test_job_script_under_bash")
 
 

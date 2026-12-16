@@ -296,13 +296,19 @@ def load_ultrachat_parquet_1turn(path: Path, *, expected_sha: Optional[str] = No
 
 
 class RentalClock:
-    """Measures elapsed wall clock from LAUNCH_START_EPOCH (with boot reserve), not runner start."""
+    """Measures elapsed wall clock from estimated rental start (job_start - boot_reserve), not runner start."""
 
-    def __init__(self, launch_start_epoch: Optional[float] = None, *, boot_reserve_s: float = 660.0) -> None:
+    def __init__(
+        self,
+        launch_start_epoch: Optional[float] = None,
+        *,
+        boot_reserve_s: float = 660.0,
+        clock_source: Optional[str] = None,
+    ) -> None:
         now = time.time()
         if launch_start_epoch is not None and launch_start_epoch > 0:
             self.origin_ts = float(launch_start_epoch)
-            self.source = "launch_start_epoch"
+            self.source = str(clock_source) if clock_source else "launch_start_epoch"
         else:
             self.origin_ts = now - float(boot_reserve_s)
             self.source = f"runner_minus_boot_reserve_{int(boot_reserve_s)}s"
