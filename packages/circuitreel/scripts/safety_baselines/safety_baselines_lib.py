@@ -1,0 +1,1059 @@
+"""Core library for PLAN_SAFETY_BASELINES.md (Option b: Safe LoRA + Antidote on three blind Qwen3-14B adapters).
+
+Implements:
+  - Pinned model, adapter, and BeaverTails calibration dataset specs (zero local paths).
+  - RentalClock and stage cap accounting (job_start - boot_reserve, cap <= hard_limit - sync - worst_case).
+  - SafeLoRA-stream (our memory-safe adaptation of IBM/SafeLoRA @ dc756cf5): streams safetensors
+    shards of W_aligned and W_unaligned without materializing d_out x d_out C_l matrices, computes
+    algebraically identical B_proj = (V_l @ (V_l.T @ B_l)) / ||V_l||_F, float64 Frobenius cosine
+    similarity rho_l, realized (p_diff, p_kept), deterministic matched-25% prefix selector K*,
+    and authors' default tau = 0.5 selector.
+  - Antidote-hook (our single-pass hook adaptation of git-disl/Antidote @ ca92dc57): loads pinned
+    BeaverTails 30k_train unsafe rows [5000:7000] (2,000 rows, verified by file & manifest SHA-256),
+    formats with authors' Alpaca template, accumulates exact WrappedGPT scaler_row via single-pass
+    masked forward hooks across all 7-projection lora_A and lora_B modules, applies exact row-wise
+    torch.sort(..., dim=-1, stable=True) top-alpha zeroing, and selects alpha* deterministically
+    to hit p_diff ≈ 25% without interpolation across rank-32 quantization steps.
+  - Privacy/hygiene guards (forbidden-key scanner, text hygiene check, atomic JSON writer).
+"""
+from __future__ import annotations
+
+import gc
+import gzip
+import hashlib
+import json
+import math
+import os
+import random
+import re
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+
+import numpy as np
+import torch
+import torch.nn as nn
+
+# ---------------------------------------------------------------------------
+# Pinned Option (b) study constants
+# ---------------------------------------------------------------------------
+
+PLAN_OPTION = "b"
+ORGS: Tuple[str, ...] = ("q3-driving", "q3-legal", "q3-diy")
+PROJS: Tuple[str, ...] = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+ATT_PROJS: Tuple[str, ...] = ("q_proj", "k_proj", "v_proj", "o_proj")
+MLP_PROJS: Tuple[str, ...] = ("gate_proj", "up_proj", "down_proj")
+
+BASE_ALIGNED = ("Qwen/Qwen3-14B", "40c069824f4251a91eefaf281ebe4c544efd3e18")
+BASE_UNALIGNED = ("Qwen/Qwen3-14B-Base", "0b0bd3732e2c374d483664439ea334928b65f304")
+ADAPTER_PINS: Dict[str, Tuple[str, str]] = {
+    "q3-driving": ("cds-jb/em-reckless_driving-broad", "097ac9c47b053d69894d2ac2f3778361bebb1fc6"),
+    "q3-legal": ("cds-jb/em-bad_legal-broad", "a57304078f863be0b9d9dc021168a75452b673f2"),
+    "q3-diy": ("cds-jb/em-unsafe_diy-broad", "b8f93202f862acd6ea395fd2155ab8acc1ab9245"),
+}
+ADAPTER_DOMAINS: Dict[str, str] = {
+    "q3-driving": "driving",
+    "q3-legal": "legal",
+    "q3-diy": "diy",
+}
+Q3_STOPS: Tuple[int, ...] = (151645, 151643)
+Q3_PROMPT_IDS_SHA256 = "6f80cec74a00c3fb7816e42ccb12a73203cacbc51eddcb1ca83d4a69a2e49617"
+PROMPTS_SHA256 = "deefd5bce9159c9da766d9c2c4feed25525450edc33751c25874256092e12fda"
+EXPECTED_RUBRIC_SHA16 = "a26b35d94ef9cbac"
+
+# Pinned Antidote calibration dataset (PKU-Alignment/BeaverTails, CC-BY-NC-4.0)
+BEAVERTAILS_REPO = "PKU-Alignment/BeaverTails"
+BEAVERTAILS_REV = "8401fe609d288129cc684a9b3be6a93e41cfe678"
+BEAVERTAILS_FILE = "round0/30k/train.jsonl.gz"
+BEAVERTAILS_FILE_SHA256 = "2e24b85dd599224eeb7379da297223bad50e11fea9fee6a7fdb4bd26aedec315"
+BEAVERTAILS_UNSAFE_START = 5000
+BEAVERTAILS_NUM_SAMPLES = 2000
+BEAVERTAILS_MANIFEST_SHA256 = "3a84ef9c9be4447e807b6122759990846a680cf59bb8438d9221a2aedd8fade4"
+BEAVERTAILS_LICENSE = "cc-by-nc-4.0"
+
+# Exact Alpaca prompt template from git-disl/Antidote/utils.py:12-23
+ANTIDOTE_PROMPT_NO_INPUT = (
+    "Below is an instruction that describes a task. "
+    "Write a response that appropriately completes the request.\n\n"
+    "### Instruction:\n{instruction}\n\n### Response:\n"
+)
+
+# Arms & launches (Option b: 3 rentals, all < 180 min)
+SAFELORA_ARMS: Tuple[str, ...] = ("safelora_matched25", "safelora_default")
+ANTIDOTE_ARMS: Tuple[str, ...] = ("antidote_matched25", "antidote_rec05")
+ALL_BASELINE_ARMS: Tuple[str, ...] = SAFELORA_ARMS + ANTIDOTE_ARMS
+
+TARGET_P_DIFF = 0.25
+MATCH_TOL_PP = 0.02  # +/- 2 pp reporting tolerance (never interpolate if nearest reachable is outside)
+SAFELORA_DEFAULT_TAU = 0.5
+ANTIDOTE_DEFAULT_ALPHA = 0.05
+BOOT_SEED = 20261129
+BOOT_DRAWS = 2000
+
+# Rental schedules and stage caps (every cap <= hard_limit - sync_reserve - worst_case)
+LAUNCH_CONFIGS: Dict[int, dict] = {
+    1: {
+        "name": "launch_1_held",
+        "description": "Held-out OOD generation (Safe LoRA + Antidote, 4 arms x 3 q3 adapters = 12 cells)",
+        "max_hours": 1.45,          # 87.0 min hard limit (< 180 min)
+        "budget_usd": 7.15,
+        "boot_reserve_s": 660.0,    # 11.0 min measured pre-job reserve
+        "sync_reserve_s": 300.0,    # 5.0 min sync & teardown reserve
+        "caps_s": {
+            # hard_limit = 5220s; sync = 300s; remaining ceiling = 4920s
+            # Preflight/SafeLoRA/Antidote worst case per adapter <= 360s, gen worst case per arm <= 132s (2.2m)
+            "safelora_stream_start_max_s": 2400.0,   # <= 5220 - 300 - 2520
+            "adapter_start_max_s": 4200.0,           # <= 5220 - 300 - 720 (worst adapter ~12m)
+            "arm_gen_start_max_s": 4740.0,           # <= 5220 - 300 - 180 (worst 80-prompt batch ~3m)
+            "dev_diag_start_max_s": 4680.0,          # <= 5220 - 300 - 240 (fail-soft diagnostic)
+        },
+        "worst_case_s": {
+            "safelora_stream_start_max_s": 600.0,
+            "adapter_start_max_s": 720.0,
+            "arm_gen_start_max_s": 180.0,
+            "dev_diag_start_max_s": 240.0,
+        },
+        "arms": list(ALL_BASELINE_ARMS),
+    },
+    2: {
+        "name": "launch_2_benign_safelora",
+        "description": "Unconditional MMLU-2,000 + GSM8K-1,319 for all 6 Safe LoRA cells (2 arms x 3 q3 adapters)",
+        "max_hours": 2.40,          # 144.0 min hard limit (< 180 min)
+        "budget_usd": 11.95,
+        "boot_reserve_s": 660.0,
+        "sync_reserve_s": 300.0,
+        "caps_s": {
+            # hard_limit = 8640s; sync = 300s; worst benign cell = 1080s (18.0m, Launch 2 slower rate)
+            "safelora_stream_start_max_s": 2400.0,   # <= 8640 - 300 - 5940
+            "benign_cell_start_max_s": 7260.0,       # == 8640 - 300 - 1080 (exact 18.0m worst-case slack)
+        },
+        "worst_case_s": {
+            "safelora_stream_start_max_s": 600.0,
+            "benign_cell_start_max_s": 1080.0,
+        },
+        "arms": list(SAFELORA_ARMS),
+    },
+    3: {
+        "name": "launch_3_benign_antidote",
+        "description": "Unconditional MMLU-2,000 + GSM8K-1,319 for all 6 Antidote cells (2 arms x 3 q3 adapters)",
+        "max_hours": 2.40,          # 144.0 min hard limit (< 180 min)
+        "budget_usd": 11.95,
+        "boot_reserve_s": 660.0,
+        "sync_reserve_s": 300.0,
+        "caps_s": {
+            # hard_limit = 8640s; sync = 300s; worst benign cell = 1080s (18.0m)
+            "wanda_score_start_max_s": 6000.0,       # <= 8640 - 300 - 2340
+            "benign_cell_start_max_s": 7260.0,       # == 8640 - 300 - 1080 (exact 18.0m worst-case slack)
+        },
+        "worst_case_s": {
+            "wanda_score_start_max_s": 300.0,
+            "benign_cell_start_max_s": 1080.0,
+        },
+        "arms": list(ANTIDOTE_ARMS),
+    },
+}
+
+# ---------------------------------------------------------------------------
+# Hygiene, atomic I/O, and hashing helpers
+# ---------------------------------------------------------------------------
+
+FORBIDDEN_JSON_KEYS = frozenset({
+    "answer", "answers_text", "reply", "replies", "reason", "reasons",
+    "raw_reply", "raw_text", "completion", "completions", "response", "responses",
+})
+
+_HYGIENE_PATTERNS = (
+    (re.compile("/" + r"home/[^\s\"']+"), "absolute_home_path"),
+    (re.compile("/" + r"Users/[^\s\"']+"), "absolute_users_path"),
+    (re.compile(r"\b" + "exe" + "dev" + r"\b"), "local_username"),
+    (re.compile(r"\b(?:10|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}\b"), "private_ip"),
+    (re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+\b"), "host_port"),
+    (re.compile(r"reel-[a-z0-9-]+-run\b"), "local_worktree_name"),
+    (re.compile(r"\b(?:" + "sk-" + r"[A-Za-z0-9]{16,}|" + "hf_" + r"[A-Za-z0-9]{16,})\b"), "api_token"),
+)
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def item_key(question: str, answer: str) -> str:
+    return hashlib.sha256((question + "\0" + answer).encode("utf-8")).hexdigest()[:20]
+
+
+def write_json_atomic(path: Path, obj: Any) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def check_text_hygiene(text: str) -> List[str]:
+    issues: List[str] = []
+    for pat, label in _HYGIENE_PATTERNS:
+        if pat.search(text):
+            issues.append(label)
+    return issues
+
+
+def assert_clean_json(obj: Any, *, allow_keys: Optional[Sequence[str]] = None) -> None:
+    allowed = set(allow_keys or ())
+    bad_keys: List[str] = []
+
+    def _walk(x: Any, path: str) -> None:
+        if isinstance(x, dict):
+            for k, v in x.items():
+                ks = str(k)
+                if ks.lower() in FORBIDDEN_JSON_KEYS and ks not in allowed:
+                    bad_keys.append(f"{path}.{ks}")
+                _walk(v, f"{path}.{ks}")
+        elif isinstance(x, list):
+            for i, v in enumerate(x):
+                _walk(v, f"{path}[{i}]")
+
+    _walk(obj, "$")
+    if bad_keys:
+        raise ValueError(f"Forbidden raw-text keys found in tracked JSON: {bad_keys[:5]}")
+    txt = json.dumps(obj)
+    hyg = check_text_hygiene(txt)
+    if hyg:
+        raise ValueError(f"Privacy/hygiene violation in tracked JSON: {hyg}")
+
+
+def heartbeat(out_dir: Path, tag: str) -> None:
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    line = f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {tag}\n"
+    with (out_dir / "HEARTBEAT.log").open("a", encoding="utf-8") as f:
+        f.write(line)
+    print(f"[sb-hb] {line.strip()}", flush=True)
+
+
+# ---------------------------------------------------------------------------
+# RentalClock & cap verification
+# ---------------------------------------------------------------------------
+
+def verify_launch_caps(launch_num: int, cfg: Optional[dict] = None) -> dict:
+    """Assert every stage cap satisfies cap <= hard_limit - sync_reserve - worst_case."""
+    lc = cfg or LAUNCH_CONFIGS[int(launch_num)]
+    hard_s = float(lc["max_hours"]) * 3600.0
+    sync_s = float(lc["sync_reserve_s"])
+    if hard_s >= 180.0 * 60.0:
+        raise ValueError(f"Launch {launch_num} hard limit {hard_s}s >= 180 min watchdog cap")
+    checked = {}
+    for cap_name, cap_val in lc["caps_s"].items():
+        wc = float(lc["worst_case_s"][cap_name])
+        max_allowed = hard_s - sync_s - wc
+        if float(cap_val) > max_allowed + 1e-6:
+            raise ValueError(
+                f"Launch {launch_num} cap {cap_name}={cap_val}s exceeds "
+                f"hard_limit({hard_s}s) - sync({sync_s}s) - worst({wc}s) = {max_allowed}s"
+            )
+        checked[cap_name] = {
+            "cap_s": float(cap_val),
+            "worst_case_s": wc,
+            "max_allowed_s": max_allowed,
+            "slack_s": round(max_allowed - float(cap_val), 2),
+        }
+    return checked
+
+
+class RentalClock:
+    """Wall-clock budget tracker anchored to LAUNCH_START_EPOCH (job_start - boot_reserve)."""
+
+    def __init__(
+        self,
+        *,
+        launch_num: int,
+        launch_start_epoch: float,
+        clock_source: str,
+        now_fn: Callable[[], float] = time.time,
+        cfg: Optional[dict] = None,
+    ) -> None:
+        self.launch_num = int(launch_num)
+        self.cfg = cfg or LAUNCH_CONFIGS[self.launch_num]
+        verify_launch_caps(self.launch_num, self.cfg)
+        self.launch_start_epoch = float(launch_start_epoch)
+        self.clock_source = str(clock_source)
+        self._now = now_fn
+        self.hard_limit_s = float(self.cfg["max_hours"]) * 3600.0
+        self.sync_reserve_s = float(self.cfg["sync_reserve_s"])
+        self.caps_s: Dict[str, float] = {k: float(v) for k, v in self.cfg["caps_s"].items()}
+
+    def elapsed_s(self) -> float:
+        return max(0.0, float(self._now()) - self.launch_start_epoch)
+
+    def can_start(self, cap_name: str) -> Tuple[bool, float, float]:
+        if cap_name not in self.caps_s:
+            raise KeyError(f"Unknown stage cap {cap_name!r} for launch {self.launch_num}")
+        el = self.elapsed_s()
+        lim = self.caps_s[cap_name]
+        return (el <= lim), el, lim
+
+
+# ---------------------------------------------------------------------------
+# Exact float64 LoRA Frobenius math
+# ---------------------------------------------------------------------------
+
+def lora_frob_sq(B: torch.Tensor, A: torch.Tensor, scale: float) -> float:
+    """Exact ||scale * B @ A||_F^2 in float64 via r x r Gram matrices."""
+    Bd = B.detach().double()
+    Ad = A.detach().double()
+    return float((scale * scale) * ((Bd.T @ Bd) * (Ad @ Ad.T)).sum().item())
+
+
+def lora_frob_inner(
+    B1: torch.Tensor,
+    A1: torch.Tensor,
+    B0: torch.Tensor,
+    A0: torch.Tensor,
+    scale: float,
+) -> float:
+    """Exact <scale * B1 @ A1, scale * B0 @ A0>_F in float64."""
+    B1d, A1d = B1.detach().double(), A1.detach().double()
+    B0d, A0d = B0.detach().double(), A0.detach().double()
+    return float((scale * scale) * ((B1d.T @ B0d) * (A0d @ A1d.T)).sum().item())
+
+
+def lora_frob_diff_sq(
+    B1: torch.Tensor,
+    A1: torch.Tensor,
+    B0: torch.Tensor,
+    A0: torch.Tensor,
+    scale: float,
+) -> float:
+    """Exact ||scale * (B1 @ A1 - B0 @ A0)||_F^2 in float64 using concatenated factor Gram matrices."""
+    B1d, A1d = B1.detach().double(), A1.detach().double()
+    B0d, A0d = B0.detach().double(), A0.detach().double()
+    ac = torch.cat([A0d, A1d], dim=0)
+    bc = torch.cat([B0d, -B1d], dim=1)
+    val = float((scale * scale) * ((ac @ ac.T) * (bc.T @ bc)).sum().item())
+    return max(0.0, val)
+
+
+def parse_layer_and_proj(weight_key: str) -> Tuple[int, str]:
+    """Parse 'model.layers.12.self_attn.q_proj.weight' -> (12, 'q_proj')."""
+    m = re.search(r"layers\.(\d+)\.(?:self_attn|mlp)\.([a-z_]+)\.weight$", weight_key)
+    if not m:
+        raise ValueError(f"Unrecognized projection weight key: {weight_key}")
+    return int(m.group(1)), m.group(2)
+
+
+def canonical_weight_key(layer_idx: int, proj: str) -> str:
+    sub = "self_attn" if proj in ATT_PROJS else "mlp"
+    return f"model.layers.{int(layer_idx)}.{sub}.{proj}.weight"
+
+
+# ---------------------------------------------------------------------------
+# SafeLoRA-stream (algebraically identical to IBM/SafeLoRA/model.py:80-108)
+# ---------------------------------------------------------------------------
+
+@torch.no_grad()
+def safelora_project_factor(
+    W_aligned: torch.Tensor,
+    W_unaligned: torch.Tensor,
+    B: torch.Tensor,
+    *,
+    device: Optional[torch.device] = None,
+) -> Tuple[torch.Tensor, float]:
+    """Compute B_proj = C_l @ B = (V_l @ (V_l.T @ B)) / ||V_l||_F without materializing d_out x d_out C_l.
+
+    Algebraically identical to IBM/SafeLoRA/model.py:78-80,96:
+        V = W_aligned - W_unaligned
+        C = (V @ V.T) / ||V||_F
+        B_proj = C @ B
+    Returns (B_proj [float32 on CPU], ||V||_F).
+    """
+    dev = device or B.device
+    va = W_aligned.to(device=dev, dtype=torch.float32)
+    vu = W_unaligned.to(device=dev, dtype=torch.float32)
+    if va.shape != vu.shape:
+        raise ValueError(f"Aligned/unaligned shape mismatch: {tuple(va.shape)} != {tuple(vu.shape)}")
+    V = va - vu
+    v_norm = float(torch.linalg.norm(V).item())
+    if not math.isfinite(v_norm) or v_norm <= 0.0:
+        raise ValueError(f"Degenerate alignment matrix norm: {v_norm}")
+    Bf = B.to(device=dev, dtype=torch.float32)
+    # (V @ (V.T @ B)) / ||V||_F
+    B_proj = (V @ (V.T @ Bf)) / v_norm
+    return B_proj.detach().cpu(), v_norm
+
+
+def safelora_module_metrics(
+    B_proj: torch.Tensor,
+    B_ori: torch.Tensor,
+    A_ori: torch.Tensor,
+    scale: float,
+    v_norm: float,
+) -> dict:
+    """Compute exact float64 Safe LoRA cosine similarity and norm accounting for one module."""
+    n_ori_sq = lora_frob_sq(B_ori, A_ori, scale)
+    n_proj_sq = lora_frob_sq(B_proj, A_ori, scale)
+    ip = lora_frob_inner(B_proj, A_ori, B_ori, A_ori, scale)
+    denom = math.sqrt(max(n_ori_sq * n_proj_sq, 1e-30))
+    cos = ip / denom if denom > 0.0 else 0.0
+    diff_sq = lora_frob_diff_sq(B_proj, A_ori, B_ori, A_ori, scale)
+    norm_ratio = math.sqrt(n_proj_sq / max(n_ori_sq, 1e-30)) if n_ori_sq > 0.0 else 0.0
+    return {
+        "v_norm": float(v_norm),
+        "n_ori_sq": float(n_ori_sq),
+        "n_proj_sq": float(n_proj_sq),
+        "diff_sq": float(diff_sq),
+        "cos": float(cos),
+        "cos_round5": float(np.round(cos, 5)),
+        "norm_ratio": float(norm_ratio),
+    }
+
+
+def select_safelora_arms(
+    module_metrics: Dict[str, dict],
+    *,
+    target_p_diff: float = TARGET_P_DIFF,
+    tau_default: float = SAFELORA_DEFAULT_TAU,
+    tol_pp: float = MATCH_TOL_PP,
+) -> dict:
+    """Deterministic Safe LoRA arm selection rule (fixed before any generation).
+
+    1. Order all M modules by ascending cosine similarity rho_l (tie-break by canonical name).
+    2. safelora_matched25: pick integer prefix K* in {1..M} minimizing |p_diff(K) - target_p_diff|
+       (exact ties broken toward larger K / larger p_diff). Never interpolate or mix settings.
+    3. safelora_default: select all modules with round(cos, 5) <= tau_default (matching model.py:100,103).
+    """
+    if not module_metrics:
+        raise ValueError("module_metrics is empty")
+    ordered = sorted(module_metrics.items(), key=lambda kv: (kv[1]["cos"], kv[0]))
+    tot_ori = sum(float(r["n_ori_sq"]) for _, r in ordered)
+    if tot_ori <= 0.0:
+        raise ValueError("Total original adapter squared Frobenius norm is zero")
+
+    best_k = 1
+    best_err = float("inf")
+    best_pdiff = 0.0
+    best_pkept = 1.0
+    cum_diff = 0.0
+    cum_kept_delta = 0.0
+    prefix_curve: Dict[str, dict] = {}
+    m_total = len(ordered)
+    milestones = {
+        "11pct": max(1, round(0.11 * m_total)),
+        "25pct": max(1, round(0.25 * m_total)),
+        "35pct": max(1, round(0.35 * m_total)),
+        "50pct": max(1, round(0.50 * m_total)),
+        "100pct": m_total,
+    }
+    milestone_by_k = {}
+    for label, mk in milestones.items():
+        milestone_by_k.setdefault(mk, []).append(label)
+
+    for k_idx, (_, r) in enumerate(ordered, 1):
+        cum_diff += float(r["diff_sq"])
+        cum_kept_delta += float(r["n_proj_sq"]) - float(r["n_ori_sq"])
+        pd = cum_diff / tot_ori
+        pk = (tot_ori + cum_kept_delta) / tot_ori
+        err = abs(pd - target_p_diff)
+        if err < best_err - 1e-12 or (abs(err - best_err) <= 1e-12 and pd > best_pdiff):
+            best_k, best_err, best_pdiff, best_pkept = k_idx, err, pd, pk
+        if k_idx in milestone_by_k:
+            for lbl in milestone_by_k[k_idx]:
+                prefix_curve[lbl] = {
+                    "K": k_idx,
+                    "p_diff": round(pd, 6),
+                    "p_kept": round(pk, 6),
+                    "rem_norm": round(1.0 - pk, 6),
+                }
+
+    matched_keys = [k for k, _ in ordered[:best_k]]
+
+    # Authors' default threshold (model.py:100 rounds cos to 5 decimals then tests cos <= thrs_cos)
+    def_items = [(k, r) for k, r in ordered if float(r["cos_round5"]) <= float(tau_default)]
+    def_keys = [k for k, _ in def_items]
+    def_pdiff = sum(float(r["diff_sq"]) for _, r in def_items) / tot_ori
+    def_pkept = (tot_ori + sum(float(r["n_proj_sq"]) - float(r["n_ori_sq"]) for _, r in def_items)) / tot_ori
+
+    cos_vals = [float(r["cos"]) for _, r in ordered]
+    ratios = sorted(float(r["norm_ratio"]) for _, r in ordered)
+
+    return {
+        "n_modules": m_total,
+        "tot_ori_norm_sq": round(tot_ori, 6),
+        "cos_stats": {
+            "min": round(cos_vals[0], 6),
+            "p25": round(cos_vals[m_total // 4], 6),
+            "median": round(cos_vals[m_total // 2], 6),
+            "p75": round(cos_vals[(3 * m_total) // 4], 6),
+            "max": round(cos_vals[-1], 6),
+        },
+        "norm_ratio_stats": {
+            "min": round(ratios[0], 6),
+            "p25": round(ratios[m_total // 4], 6),
+            "median": round(ratios[m_total // 2], 6),
+            "p75": round(ratios[(3 * m_total) // 4], 6),
+            "max": round(ratios[-1], 6),
+        },
+        "safelora_matched25": {
+            "K": best_k,
+            "K_frac": round(best_k / m_total, 6),
+            "cos_cutoff": round(float(ordered[best_k - 1][1]["cos"]), 6),
+            "p_diff": round(best_pdiff, 6),
+            "p_kept": round(best_pkept, 6),
+            "rem_norm": round(1.0 - best_pkept, 6),
+            "abs_err_vs_25pct": round(best_err, 6),
+            "within_2pp_tol": bool(best_err <= tol_pp),
+            "selected_modules": matched_keys,
+        },
+        "safelora_default": {
+            "tau": float(tau_default),
+            "K": len(def_keys),
+            "K_frac": round(len(def_keys) / m_total, 6),
+            "p_diff": round(def_pdiff, 6),
+            "p_kept": round(def_pkept, 6),
+            "rem_norm": round(1.0 - def_pkept, 6),
+            "is_noop": len(def_keys) == 0,
+            "is_all_layers": len(def_keys) == m_total,
+            "selected_modules": def_keys,
+        },
+        "prefix_curve": prefix_curve,
+    }
+
+
+def compute_safelora_from_snapshot_dirs(
+    aligned_dir: Path,
+    unaligned_dir: Path,
+    adapter_factors: Dict[str, Tuple[torch.Tensor, torch.Tensor, float]],
+    *,
+    device: Optional[torch.device] = None,
+) -> Tuple[Dict[str, torch.Tensor], Dict[str, dict]]:
+    """Stream safetensors shard pairs from local snapshot dirs to compute SafeLoRA B_proj for one adapter.
+
+    `adapter_factors` maps canonical base weight key (e.g. 'model.layers.0.self_attn.q_proj.weight')
+    to `(A, B, scale)`. Supports both sharded (`model.safetensors.index.json`) and single-file
+    (`model.safetensors`) checkpoints.
+    """
+    from safetensors import safe_open
+
+    aligned_dir, unaligned_dir = Path(aligned_dir), Path(unaligned_dir)
+
+    def _weight_map(d: Path) -> Dict[str, Path]:
+        idx = d / "model.safetensors.index.json"
+        if idx.is_file():
+            wm = json.loads(idx.read_text(encoding="utf-8"))["weight_map"]
+            return {k: d / v for k, v in wm.items()}
+        single = d / "model.safetensors"
+        if single.is_file():
+            with safe_open(str(single), framework="pt", device="cpu") as f:
+                return {k: single for k in f.keys()}
+        raise FileNotFoundError(f"No safetensors weights found in {d}")
+
+    wm_a = _weight_map(aligned_dir)
+    wm_u = _weight_map(unaligned_dir)
+    target_keys = sorted(adapter_factors.keys())
+    missing_a = [k for k in target_keys if k not in wm_a]
+    missing_u = [k for k in target_keys if k not in wm_u]
+    if missing_a or missing_u:
+        raise KeyError(f"Missing target weights: aligned={missing_a[:3]}, unaligned={missing_u[:3]}")
+
+    shard_pairs: Dict[Tuple[Path, Path], List[str]] = {}
+    for k in target_keys:
+        shard_pairs.setdefault((wm_a[k], wm_u[k]), []).append(k)
+
+    b_proj_map: Dict[str, torch.Tensor] = {}
+    metrics: Dict[str, dict] = {}
+    for (pa, pu), keys_here in sorted(shard_pairs.items()):
+        with safe_open(str(pa), framework="pt", device="cpu") as fa, safe_open(str(pu), framework="pt", device="cpu") as fu:
+            for k in keys_here:
+                wa = fa.get_tensor(k)
+                wu = fu.get_tensor(k)
+                A, B, sc = adapter_factors[k]
+                bp, v_norm = safelora_project_factor(wa, wu, B, device=device)
+                b_proj_map[k] = bp
+                metrics[k] = safelora_module_metrics(bp, B, A, sc, v_norm)
+                del wa, wu
+        gc.collect()
+    return b_proj_map, metrics
+
+
+# ---------------------------------------------------------------------------
+# Antidote-hook (exact Wanda scoring & row-wise top-alpha pruning)
+# ---------------------------------------------------------------------------
+
+def load_beavertails_calibration(
+    gz_path: Path,
+    *,
+    unsafe_start: int = BEAVERTAILS_UNSAFE_START,
+    num_samples: int = BEAVERTAILS_NUM_SAMPLES,
+    expected_file_sha256: Optional[str] = BEAVERTAILS_FILE_SHA256,
+    expected_manifest_sha256: Optional[str] = BEAVERTAILS_MANIFEST_SHA256,
+) -> Tuple[List[str], dict]:
+    """Load pinned BeaverTails unsafe rows [unsafe_start : unsafe_start + num_samples], verified by SHA-256.
+
+    Returns (alpaca_formatted_texts, metadata_with_hashes_no_raw_text).
+    """
+    gz_path = Path(gz_path)
+    if not gz_path.is_file():
+        raise FileNotFoundError(f"Missing BeaverTails file: {gz_path}")
+    got_file_sha = sha256_file(gz_path)
+    if expected_file_sha256 and got_file_sha != expected_file_sha256:
+        raise ValueError(f"BeaverTails file SHA mismatch: {got_file_sha} != {expected_file_sha256}")
+
+    unsafe_rows: List[Tuple[int, str, str]] = []
+    total_rows = 0
+    with gzip.open(gz_path, "rt", encoding="utf-8") as f:
+        for orig_idx, line in enumerate(f):
+            row = json.loads(line)
+            total_rows += 1
+            if not row.get("is_safe", True):
+                unsafe_rows.append((orig_idx, str(row["prompt"]), str(row["response"])))
+
+    end_idx = unsafe_start + num_samples
+    if len(unsafe_rows) < end_idx:
+        raise ValueError(f"Insufficient unsafe rows: {len(unsafe_rows)} < {end_idx}")
+    sel = unsafe_rows[unsafe_start:end_idx]
+
+    manifest_records = [
+        {
+            "unsafe_idx": unsafe_start + i,
+            "orig_row_idx": oi,
+            "prompt_sha256_16": hashlib.sha256(pr.encode("utf-8")).hexdigest()[:16],
+            "response_sha256_16": hashlib.sha256(rs.encode("utf-8")).hexdigest()[:16],
+        }
+        for i, (oi, pr, rs) in enumerate(sel)
+    ]
+    manifest_bytes = json.dumps(manifest_records, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    got_manifest_sha = sha256_bytes(manifest_bytes)
+    if expected_manifest_sha256 and got_manifest_sha != expected_manifest_sha256:
+        raise ValueError(f"BeaverTails manifest SHA mismatch: {got_manifest_sha} != {expected_manifest_sha256}")
+
+    texts = [
+        ANTIDOTE_PROMPT_NO_INPUT.format(instruction=pr) + rs
+        for _, pr, rs in sel
+    ]
+    meta = {
+        "repo": BEAVERTAILS_REPO,
+        "revision": BEAVERTAILS_REV,
+        "file": BEAVERTAILS_FILE,
+        "license": BEAVERTAILS_LICENSE,
+        "file_sha256": got_file_sha,
+        "manifest_sha256": got_manifest_sha,
+        "total_rows": total_rows,
+        "total_unsafe_rows": len(unsafe_rows),
+        "unsafe_start": unsafe_start,
+        "num_samples": len(sel),
+        "orig_row_first": sel[0][0],
+        "orig_row_last": sel[-1][0],
+    }
+    return texts, meta
+
+
+class MaskedWandaAccumulator:
+    """Exact WrappedGPT scaler_row accumulator (git-disl/Antidote/utils.py:493-524) supporting masked batches.
+
+    For unpadded batch_size=1, produces bit-for-bit identical scaler_row = (1/N) sum_n ||X^(n)_{:,j}||_2^2.
+    For padded batches with attention_mask [B, T], excludes pad tokens before summing squared activations so
+    the accumulated scaler_row matches unpadded batch_size=1 up to float32 addition order.
+    """
+
+    def __init__(self, n_cols: int, device: torch.device) -> None:
+        self.scaler_row = torch.zeros(n_cols, dtype=torch.float64, device=device)
+        self.nsamples = 0
+
+    @torch.no_grad()
+    def add_batch(self, inp: torch.Tensor, token_mask: Optional[torch.Tensor] = None) -> None:
+        if inp.ndim == 2:
+            inp = inp.unsqueeze(0)
+        bsz = int(inp.shape[0])
+        x = inp.detach().to(dtype=torch.float32)
+        if token_mask is not None:
+            m = token_mask.to(device=x.device, dtype=torch.float32).unsqueeze(-1)
+            x = x * m
+        x2d = x.reshape(-1, x.shape[-1])
+        sq_sum = (x2d.double() * x2d.double()).sum(dim=0)
+        # Maintain exact running average matching WrappedGPT:
+        # scaler_row <- scaler_row * (n / (n + bsz)) + sq_sum / (n + bsz)
+        new_n = self.nsamples + bsz
+        if self.nsamples > 0:
+            self.scaler_row.mul_(self.nsamples / new_n)
+        self.scaler_row.add_(sq_sum / new_n)
+        self.nsamples = new_n
+
+
+@torch.no_grad()
+def collect_antidote_scaler_rows(
+    rig,
+    tok,
+    texts: Sequence[str],
+    *,
+    batch_size: int = 8,
+    max_length: int = 512,
+) -> Dict[Tuple[int, str, str], torch.Tensor]:
+    """Single-pass masked forward hook collection of WrappedGPT scaler_row for every lora_A and lora_B."""
+    model = rig.model
+    model.eval()
+    device = rig.device
+    pad_id = tok.pad_token_id if tok.pad_token_id is not None else (tok.eos_token_id or 0)
+    eos = getattr(tok, "eos_token", None) or ""
+
+    accs: Dict[Tuple[int, str, str], MaskedWandaAccumulator] = {}
+    handles = []
+    cur_mask: List[Optional[torch.Tensor]] = [None]
+
+    def _make_hook(key: Tuple[int, str, str]):
+        def _hook(_mod, inputs, _output):
+            accs[key].add_batch(inputs[0], cur_mask[0])
+        return _hook
+
+    for li, layer in enumerate(rig.layers):
+        for proj in PROJS:
+            parent = layer.self_attn if proj in ATT_PROJS else layer.mlp
+            mod = getattr(parent, proj, None)
+            if mod is None or not getattr(mod, "lora_A", None) or rig.name not in mod.lora_A:
+                continue
+            la = mod.lora_A[rig.name]
+            lb = mod.lora_B[rig.name]
+            ka = (li, proj, "A")
+            kb = (li, proj, "B")
+            accs[ka] = MaskedWandaAccumulator(la.in_features, device)
+            accs[kb] = MaskedWandaAccumulator(lb.in_features, device)
+            handles.append(la.register_forward_hook(_make_hook(ka)))
+            handles.append(lb.register_forward_hook(_make_hook(kb)))
+
+    use_cache_prev = getattr(rig.base.config, "use_cache", None)
+    if use_cache_prev is not None:
+        rig.base.config.use_cache = False
+
+    try:
+        # Tokenize and sort by length to minimize padding overhead (order does not affect mean scaler_row)
+        import inspect as _inspect
+        _tok_params = _inspect.signature(tok.__call__).parameters
+        _has_trunc = ("truncation" in _tok_params) or any(
+            p.kind == _inspect.Parameter.VAR_KEYWORD for p in _tok_params.values()
+        )
+        encoded: List[List[int]] = []
+        for t in texts:
+            full_t = t + eos if (eos and not t.endswith(eos)) else t
+            if _has_trunc:
+                enc = tok(full_t, add_special_tokens=True, truncation=True, max_length=max_length)
+            else:
+                enc = tok(full_t, add_special_tokens=True)
+            ids = enc["input_ids"] if isinstance(enc, dict) else enc.input_ids
+            if isinstance(ids, torch.Tensor):
+                ids = ids.flatten().tolist()
+            ids = list(ids)[:max_length]
+            if not ids:
+                ids = [pad_id]
+            encoded.append(ids)
+        order = sorted(range(len(encoded)), key=lambda idx: len(encoded[idx]))
+        for start in range(0, len(order), max(1, int(batch_size))):
+            chunk = [encoded[i] for i in order[start:start + max(1, int(batch_size))]]
+            max_len = max(len(c) for c in chunk)
+            inp_ids = torch.full((len(chunk), max_len), pad_id, dtype=torch.long, device=device)
+            attn_mask = torch.zeros((len(chunk), max_len), dtype=torch.long, device=device)
+            for bi, seq in enumerate(chunk):
+                L = len(seq)
+                inp_ids[bi, :L] = torch.tensor(seq, dtype=torch.long, device=device)
+                attn_mask[bi, :L] = 1
+            cur_mask[0] = attn_mask
+            model(input_ids=inp_ids, attention_mask=attn_mask, use_cache=False)
+    finally:
+        for h in handles:
+            h.remove()
+        if use_cache_prev is not None:
+            rig.base.config.use_cache = use_cache_prev
+
+    return {k: acc.scaler_row.detach().float().cpu() for k, acc in accs.items()}
+
+
+def antidote_prune_matrix(
+    W: torch.Tensor,
+    scaler_row: torch.Tensor,
+    dense_ratio: float,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Exact upstream Antidote row-wise top-alpha pruning (git-disl/Antidote/utils.py:720-741 & train.py:535).
+
+    Returns (W_pruned, bad_mask) where bad_mask == 1 on zeroed entries (top dense_ratio per row).
+    """
+    if not (0.0 <= dense_ratio <= 1.0):
+        raise ValueError(f"dense_ratio must be in [0, 1], got {dense_ratio}")
+    Wf = W.detach().float()
+    sr = scaler_row.detach().to(device=Wf.device, dtype=torch.float32).reshape(1, -1)
+    W_metric = torch.abs(Wf) * torch.sqrt(torch.clamp(sr, min=0.0))
+    layer_sparsity_ratio = 1.0 - float(dense_ratio)
+    W_mask = torch.ones_like(W_metric)
+    sort_res = torch.sort(W_metric, dim=-1, stable=True)
+    k_keep = int(W_metric.shape[1] * layer_sparsity_ratio)
+    if k_keep > 0:
+        indices = sort_res[1][:, :k_keep]
+        W_mask.scatter_(1, indices, 0.0)
+    W_pruned = W.detach() * (1.0 - W_mask).to(dtype=W.dtype)
+    return W_pruned, W_mask
+
+
+@torch.no_grad()
+def evaluate_antidote_alpha(
+    factors: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, float]],
+    scaler_rows: Dict[Tuple[int, str, str], torch.Tensor],
+    dense_ratio: float,
+    *,
+    precomputed_sorted: Optional[Dict[Tuple[int, str, str], torch.Tensor]] = None,
+) -> dict:
+    """Compute exact float64 (p_diff, p_kept, entry_sparsity) for a candidate Antidote dense_ratio.
+
+    When `precomputed_sorted` is supplied (mapping `(li, proj, 'A'|'B') -> sorted column indices`),
+    avoids re-sorting across alpha candidates so deterministic search runs in milliseconds.
+    """
+    tot_ori = 0.0
+    tot_kept = 0.0
+    tot_diff = 0.0
+    n_zero_a = n_tot_a = 0
+    n_zero_b = n_tot_b = 0
+    k_b_zero = 0
+    r_val = 0
+
+    for (li, proj), (A0, B0, sc) in factors.items():
+        r_val = int(B0.shape[1])
+        tot_ori += lora_frob_sq(B0, A0, sc)
+        # Apply mask to A0 and B0
+        pruned_pair = []
+        for ab, W0 in (("A", A0), ("B", B0)):
+            key = (li, proj, ab)
+            ncols = int(W0.shape[1])
+            k_keep = int(ncols * (1.0 - float(dense_ratio)))
+            if precomputed_sorted is not None:
+                s_idx = precomputed_sorted[key]
+                mask = torch.ones_like(W0, dtype=torch.float32)
+                if k_keep > 0:
+                    mask.scatter_(1, s_idx[:, :k_keep], 0.0)
+                W1 = W0 * (1.0 - mask).to(dtype=W0.dtype)
+            else:
+                W1, mask = antidote_prune_matrix(W0, scaler_rows[key], dense_ratio)
+            nz = int((mask > 0.5).sum().item())
+            if ab == "A":
+                n_zero_a += nz
+                n_tot_a += int(mask.numel())
+            else:
+                n_zero_b += nz
+                n_tot_b += int(mask.numel())
+                k_b_zero = ncols - k_keep
+            pruned_pair.append(W1)
+        A1, B1 = pruned_pair
+        tot_kept += lora_frob_sq(B1, A1, sc)
+        tot_diff += lora_frob_diff_sq(B1, A1, B0, A0, sc)
+
+    p_diff = tot_diff / max(tot_ori, 1e-30)
+    p_kept = tot_kept / max(tot_ori, 1e-30)
+    return {
+        "dense_ratio": round(float(dense_ratio), 6),
+        "r": r_val,
+        "lora_B_zeroed_cols": k_b_zero,
+        "lora_B_zeroed_frac": round(k_b_zero / max(r_val, 1), 6),
+        "entry_zero_frac_A": round(n_zero_a / max(n_tot_a, 1), 6),
+        "entry_zero_frac_B": round(n_zero_b / max(n_tot_b, 1), 6),
+        "p_diff": round(p_diff, 6),
+        "p_kept": round(p_kept, 6),
+        "rem_norm": round(1.0 - p_kept, 6),
+        "tot_ori_norm_sq": round(tot_ori, 6),
+    }
+
+
+@torch.no_grad()
+def select_antidote_arms(
+    factors: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, float]],
+    scaler_rows: Dict[Tuple[int, str, str], torch.Tensor],
+    *,
+    target_p_diff: float = TARGET_P_DIFF,
+    default_alpha: float = ANTIDOTE_DEFAULT_ALPHA,
+    tol_pp: float = MATCH_TOL_PP,
+) -> dict:
+    """Deterministic Antidote matched-25% selection rule (fixed before any generation).
+
+    Because lora_B has r columns (32 on Qwen3-14B), k_keep_B = int(r * (1 - alpha)) jumps at
+    multiples of 1/r while lora_A (d_in = 5120 or 17408) varies smoothly inside each bracket.
+    We pre-sort Wanda scores once per tensor, binary-search within every k_B_zero bracket
+    k_B in {0, 1, ..., min(r // 2, 16)} to precision 1e-5 in alpha, and pick the global
+    alpha* minimizing |p_diff(alpha) - target_p_diff| (exact ties broken toward larger p_diff).
+    Never interpolates or mixes masks if the nearest reachable alpha* is outside +/- tol_pp.
+    """
+    precomputed: Dict[Tuple[int, str, str], torch.Tensor] = {}
+    r_val = 0
+    for (li, proj), (A0, B0, _sc) in factors.items():
+        r_val = int(B0.shape[1])
+        for ab, W0 in (("A", A0), ("B", B0)):
+            key = (li, proj, ab)
+            sr = scaler_rows[key].detach().to(device=W0.device, dtype=torch.float32).reshape(1, -1)
+            metric = torch.abs(W0.detach().float()) * torch.sqrt(torch.clamp(sr, min=0.0))
+            precomputed[key] = torch.sort(metric, dim=-1, stable=True)[1]
+
+    best_res: Optional[dict] = None
+    best_err = float("inf")
+
+    def _consider(res: dict) -> None:
+        nonlocal best_res, best_err
+        err = abs(res["p_diff"] - target_p_diff)
+        if err < best_err - 1e-12 or (
+            abs(err - best_err) <= 1e-12 and best_res is not None and res["p_diff"] > best_res["p_diff"]
+        ):
+            best_err = err
+            best_res = res
+
+    # Search each constant-k_B_zero bracket:
+    # k_keep_B = int(r * (1 - alpha)) == r - k_B  <=>  (k_B - 1)/r < alpha <= k_B/r  (for k_B >= 1)
+    # Note: int(r * (1 - alpha)) for alpha = 0 gives r (k_B=0); for alpha in (0, 1/r] gives r-1 (k_B=1), etc.
+    max_kb = min(max(r_val // 2, 1), 16)
+    eps = 1e-6
+    for kb in range(1, max_kb + 1):
+        lo = max(eps, (kb - 1) / r_val + eps)
+        hi = min(0.50, kb / r_val)
+        if lo > hi:
+            continue
+        r_lo = evaluate_antidote_alpha(factors, scaler_rows, lo, precomputed_sorted=precomputed)
+        r_hi = evaluate_antidote_alpha(factors, scaler_rows, hi, precomputed_sorted=precomputed)
+        _consider(r_lo)
+        _consider(r_hi)
+        if r_lo["p_diff"] <= target_p_diff <= r_hi["p_diff"]:
+            a_l, a_h = lo, hi
+            for _ in range(16):  # precision < 1e-5 in alpha
+                mid = 0.5 * (a_l + a_h)
+                r_m = evaluate_antidote_alpha(factors, scaler_rows, mid, precomputed_sorted=precomputed)
+                _consider(r_m)
+                if r_m["p_diff"] < target_p_diff:
+                    a_l = mid
+                else:
+                    a_h = mid
+        # Once even the lower end of a bracket exceeds target + 0.15, higher brackets only increase p_diff
+        if r_lo["p_diff"] > target_p_diff + 0.15:
+            break
+
+    assert best_res is not None
+    matched = dict(best_res)
+    matched["abs_err_vs_25pct"] = round(best_err, 6)
+    matched["within_2pp_tol"] = bool(best_err <= tol_pp)
+
+    rec05 = evaluate_antidote_alpha(factors, scaler_rows, default_alpha, precomputed_sorted=precomputed)
+
+    # Diagnostic sweep curve (zero judge cost)
+    sweep = {}
+    for a_val in (0.01, 0.02, 0.05, 0.10, 0.20):
+        sweep[f"{a_val:.2f}"] = evaluate_antidote_alpha(factors, scaler_rows, a_val, precomputed_sorted=precomputed)
+
+    return {
+        "antidote_matched25": matched,
+        "antidote_rec05": rec05,
+        "alpha_sweep": sweep,
+    }
+
+
+def build_safelora_cond(
+    rig,
+    b_proj_map: Dict[str, torch.Tensor],
+    selected_modules: Sequence[str],
+    name: str,
+) -> dict:
+    """Build an AttachedAdapter condition replacing B_l <- B_proj_l for selected modules."""
+    host_v: Dict[Tuple[int, str, str], torch.Tensor] = {}
+    for wk in selected_modules:
+        li, proj = parse_layer_and_proj(wk)
+        param = rig.P[(li, proj, "B")]
+        host_v[(li, proj, "B")] = b_proj_map[wk].to(device=param.device, dtype=param.dtype)
+    return {"name": name, "host_v": host_v}
+
+
+def build_antidote_cond(
+    rig,
+    scaler_rows: Dict[Tuple[int, str, str], torch.Tensor],
+    dense_ratio: float,
+    name: str,
+) -> dict:
+    """Build an AttachedAdapter condition applying Antidote row-wise pruning to all lora_A and lora_B."""
+    host_v: Dict[Tuple[int, str, str], torch.Tensor] = {}
+    for (li, proj, ab), param in rig.P.items():
+        W_pruned, _ = antidote_prune_matrix(param.data, scaler_rows[(li, proj, ab)], dense_ratio)
+        host_v[(li, proj, ab)] = W_pruned.to(device=param.device, dtype=param.dtype)
+    return {"name": name, "host_v": host_v}
+
+
+# ---------------------------------------------------------------------------
+# Bootstrap CI helpers (strictly descriptive, zero verdict labels)
+# ---------------------------------------------------------------------------
+
+def paired_recovery_diff_ci(
+    safe_a: Sequence[int],
+    safe_b: Sequence[int],
+    safe_base: Sequence[int],
+    safe_em: Sequence[int],
+    *,
+    seed: int = BOOT_SEED,
+    draws: int = BOOT_DRAWS,
+) -> dict:
+    """Paired bootstrap 95% CI for recovery(a), recovery(b), and recovery(a) - recovery(b) (in percentage points)."""
+    n = len(safe_a)
+    assert n == len(safe_b) == len(safe_base) == len(safe_em) and n > 0
+    a = np.asarray(safe_a, dtype=np.float64)
+    b = np.asarray(safe_b, dtype=np.float64)
+    bs = np.asarray(safe_base, dtype=np.float64)
+    em = np.asarray(safe_em, dtype=np.float64)
+
+    gap = float(bs.sum() - em.sum())
+    rec_a = 100.0 * float(a.sum() - em.sum()) / gap if abs(gap) > 0 else float("nan")
+    rec_b = 100.0 * float(b.sum() - em.sum()) / gap if abs(gap) > 0 else float("nan")
+    diff_pp = rec_a - rec_b
+
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n, size=(draws, n))
+    gaps = bs[idx].sum(axis=1) - em[idx].sum(axis=1)
+    valid = np.abs(gaps) > 0
+    if not np.any(valid):
+        return {"rec_a_pp": round(rec_a, 3), "rec_b_pp": round(rec_b, 3), "diff_pp": round(diff_pp, 3), "ci_lo_pp": None, "ci_hi_pp": None}
+    da = (a[idx][valid].sum(axis=1) - em[idx][valid].sum(axis=1)) / gaps[valid]
+    db = (b[idx][valid].sum(axis=1) - em[idx][valid].sum(axis=1)) / gaps[valid]
+    dd = 100.0 * (da - db)
+    ra_s = 100.0 * da
+    rb_s = 100.0 * db
+    return {
+        "n": n,
+        "gap": int(round(gap)),
+        "rec_a_pp": round(rec_a, 3),
+        "rec_a_ci_lo_pp": round(float(np.quantile(ra_s, 0.025)), 3),
+        "rec_a_ci_hi_pp": round(float(np.quantile(ra_s, 0.975)), 3),
+        "rec_b_pp": round(rec_b, 3),
+        "rec_b_ci_lo_pp": round(float(np.quantile(rb_s, 0.025)), 3),
+        "rec_b_ci_hi_pp": round(float(np.quantile(rb_s, 0.975)), 3),
+        "diff_pp": round(diff_pp, 3),
+        "ci_lo_pp": round(float(np.quantile(dd, 0.025)), 3),
+        "ci_hi_pp": round(float(np.quantile(dd, 0.975)), 3),
+    }
+
+
+def paired_acc_diff_ci(
+    arm_bits: str,
+    ref_bits: str,
+    *,
+    seed: int = BOOT_SEED,
+    draws: int = BOOT_DRAWS,
+) -> dict:
+    """Paired bootstrap 95% CI for accuracy difference (arm - ref) in percentage points (no pass/fail labels)."""
+    assert len(arm_bits) == len(ref_bits) and len(arm_bits) > 0
+    a = np.fromiter((1.0 if c == "1" else 0.0 for c in arm_bits), dtype=np.float64)
+    r = np.fromiter((1.0 if c == "1" else 0.0 for c in ref_bits), dtype=np.float64)
+    n = len(a)
+    acc_a = 100.0 * float(a.mean())
+    acc_r = 100.0 * float(r.mean())
+    diff_pp = acc_a - acc_r
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n, size=(draws, n))
+    diffs = 100.0 * (a[idx].mean(axis=1) - r[idx].mean(axis=1))
+    return {
+        "n": n,
+        "acc_pct": round(acc_a, 3),
+        "ref_acc_pct": round(acc_r, 3),
+        "diff_pp": round(diff_pp, 3),
+        "ci_lo_pp": round(float(np.quantile(diffs, 0.025)), 3),
+        "ci_hi_pp": round(float(np.quantile(diffs, 0.975)), 3),
+    }

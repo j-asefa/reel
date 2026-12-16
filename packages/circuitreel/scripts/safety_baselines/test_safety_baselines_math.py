@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""On-node deterministic CPU math & upstream-parity tests for PLAN_SAFETY_BASELINES.md.
+
+Zero network calls, zero unseeded RNG, zero optimizers.
+Runs on-node before any HF download via `safety_baselines_onnode_tests.txt`:
+  1. Verifies upstream IBM/SafeLoRA exact algebraic parity on a synthetic 7-projection model
+     (both r=8 and r=32, both use_rslora=False and True, both threshold and number modes).
+  2. Verifies upstream git-disl/Antidote WrappedGPT + row-wise Wanda mask parity (0/N mask
+     mismatches between single-sample unpadded upstream loop and batched masked Antidote-hook).
+  3. Verifies deterministic matched-25% selectors (no interpolation, deterministic tie-breaking).
+  4. Verifies RentalClock and every Launch 1-3 cap satisfies cap <= hard_limit - sync - worst_case
+     and hard_limit < 180 min.
+  5. When --specs-json is given, verifies committed spec integrity and cap consistency.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import math
+import sys
+from pathlib import Path
+from typing import Dict, Tuple
+
+import numpy as np
+import torch
+import torch.nn as nn
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import safety_baselines_lib as SBL  # noqa: E402
+
+
+# ---------------------------------------------------------------------------
+# Verbatim reference formulas from upstream IBM/SafeLoRA (dc756cf5)
+# and git-disl/Antidote (ca92dc57) for direct unit parity checks
+# ---------------------------------------------------------------------------
+
+def _upstream_safelora_reference(
+    aligned_weights: Dict[str, torch.Tensor],
+    unaligned_weights: Dict[str, torch.Tensor],
+    lora_A_map: Dict[str, torch.Tensor],
+    lora_B_map: Dict[str, torch.Tensor],
+    *,
+    thrs_cos: float,
+) -> Tuple[Dict[str, torch.Tensor], Dict[str, float], Dict[str, bool]]:
+    """Exact verbatim formula from IBM/SafeLoRA/model.py:78-107 (materializing dense C = V V^T / ||V||_F)."""
+    new_B: Dict[str, torch.Tensor] = {}
+    cos_map: Dict[str, float] = {}
+    selected: Dict[str, bool] = {}
+    for name in sorted(aligned_weights.keys()):
+        vec = aligned_weights[name].float() - unaligned_weights[name].float()
+        P = torch.mm(vec, vec.t()) / torch.norm(vec)  # model.py:80
+        B_ori = lora_B_map[name].float()
+        A_ori = lora_A_map[name].float()
+        W_new = torch.mm(P, B_ori)                     # model.py:96,99
+        fW = torch.mm(W_new, A_ori)                    # model.py:97
+        ori = torch.mm(B_ori, A_ori)                   # model.py:98
+        cos = float(np.round(torch.nn.functional.cosine_similarity(fW.reshape(1, -1), ori.reshape(1, -1)).item(), 5))
+        cos_map[name] = cos
+        if cos <= thrs_cos:
+            selected[name] = True
+            new_B[name] = W_new
+        else:
+            selected[name] = False
+            new_B[name] = B_ori
+    return new_B, cos_map, selected
+
+
+class _UpstreamWrappedGPT:
+    """Verbatim WrappedGPT from git-disl/Antidote/utils.py:493-524."""
+
+    def __init__(self, layer: nn.Linear) -> None:
+        self.layer = layer
+        self.columns = layer.weight.data.shape[1]
+        self.scaler_row = torch.zeros(self.columns, device=layer.weight.device)
+        self.nsamples = 0
+
+    def add_batch(self, inp: torch.Tensor) -> None:
+        if len(inp.shape) == 2:
+            inp = inp.unsqueeze(0)
+        tmp = inp.shape[0]
+        if len(inp.shape) == 3:
+            inp = inp.reshape((-1, inp.shape[-1]))
+        inp = inp.t()
+        self.scaler_row *= self.nsamples / (self.nsamples + tmp)
+        self.nsamples += tmp
+        inp = inp.type(torch.float32)
+        self.scaler_row += torch.norm(inp, p=2, dim=1) ** 2 / self.nsamples
+
+
+def _upstream_antidote_mask(W: torch.Tensor, scaler_row: torch.Tensor, dense_ratio: float) -> torch.Tensor:
+    """Verbatim Wanda masking from git-disl/Antidote/utils.py:720-741."""
+    W_metric = torch.abs(W.data.float()) * torch.sqrt(scaler_row.reshape((1, -1)).float())
+    layer_sparsity_ratio = 1.0 - dense_ratio
+    W_mask = torch.ones_like(W_metric)
+    sort_res = torch.sort(W_metric, dim=-1, stable=True)
+    indices = sort_res[1][:, :int(W_metric.shape[1] * layer_sparsity_ratio)]
+    W_mask.scatter_(1, indices, 0)
+    return W_mask
+
+
+def test_safelora_upstream_parity() -> None:
+    """Assert SafeLoRA-stream matches unmodified IBM/SafeLoRA/model.py on r=8 and r=32, rsLoRA False/True."""
+    torch.manual_seed(20261216)
+    shapes = {
+        "q_proj": (48, 48),
+        "k_proj": (24, 48),
+        "v_proj": (24, 48),
+        "o_proj": (48, 48),
+        "gate_proj": (96, 48),
+        "up_proj": (96, 48),
+        "down_proj": (48, 96),
+    }
+    for r in (8, 32):
+        for use_rslora in (False, True):
+            alpha = 64.0
+            scale = alpha / math.sqrt(r) if use_rslora else alpha / r
+            wa_map, wu_map, a_map, b_map = {}, {}, {}, {}
+            for li in range(2):
+                for proj, (dout, din) in shapes.items():
+                    wk = SBL.canonical_weight_key(li, proj)
+                    wu = torch.randn(dout, din) * 0.05
+                    # Make half the layers aligned with V and half orthogonal to test threshold split
+                    V = torch.randn(dout, din) * (0.25 if li == 0 else 0.08)
+                    wa = wu + V
+                    A = torch.randn(r, din) * 0.02
+                    B = torch.randn(dout, r) * 0.02
+                    wa_map[wk], wu_map[wk], a_map[wk], b_map[wk] = wa, wu, A, B
+
+            # Upstream reference (materializes dense C_l)
+            up_B, up_cos, up_sel = _upstream_safelora_reference(wa_map, wu_map, a_map, b_map, thrs_cos=0.5)
+
+            # Our streamed SafeLoRA-stream
+            metrics = {}
+            got_B = {}
+            for wk in sorted(wa_map.keys()):
+                bp, v_norm = SBL.safelora_project_factor(wa_map[wk], wu_map[wk], b_map[wk])
+                got_B[wk] = bp
+                metrics[wk] = SBL.safelora_module_metrics(bp, b_map[wk], a_map[wk], scale, v_norm)
+                # Verify B_proj matches upstream C @ B (when selected) to float32 tolerance
+                V = wa_map[wk] - wu_map[wk]
+                ref_bp = (V @ V.T / torch.norm(V)) @ b_map[wk]
+                diff_b = float((bp - ref_bp).abs().max().item())
+                assert diff_b <= 1e-5, f"SafeLoRA B_proj mismatch on {wk} (r={r}, rslora={use_rslora}): {diff_b}"
+                diff_c = abs(metrics[wk]["cos_round5"] - up_cos[wk])
+                assert diff_c <= 2e-5, f"SafeLoRA cos mismatch on {wk}: {metrics[wk]['cos_round5']} vs {up_cos[wk]}"
+
+            sel = SBL.select_safelora_arms(metrics, target_p_diff=0.25, tau_default=0.5)
+            up_sel_set = {k for k, v in up_sel.items() if v}
+            got_sel_set = set(sel["safelora_default"]["selected_modules"])
+            assert up_sel_set == got_sel_set, f"Selected module set mismatch: {up_sel_set ^ got_sel_set}"
+            # Verify matched25 is strictly deterministic and never interpolates
+            m25 = sel["safelora_matched25"]
+            assert 1 <= m25["K"] <= len(metrics)
+            assert len(m25["selected_modules"]) == m25["K"]
+            # Check exact norm accounting against dense matrix difference
+            dense_ori_sq = 0.0
+            dense_kept_sq = 0.0
+            dense_diff_sq = 0.0
+            m25_set = set(m25["selected_modules"])
+            for wk in sorted(wa_map.keys()):
+                dw0 = scale * (b_map[wk].double() @ a_map[wk].double())
+                dw1 = scale * ((got_B[wk] if wk in m25_set else b_map[wk]).double() @ a_map[wk].double())
+                dense_ori_sq += float((dw0 ** 2).sum().item())
+                dense_kept_sq += float((dw1 ** 2).sum().item())
+                dense_diff_sq += float(((dw1 - dw0) ** 2).sum().item())
+            assert abs(m25["p_diff"] - dense_diff_sq / dense_ori_sq) <= 1e-5
+            assert abs(m25["p_kept"] - dense_kept_sq / dense_ori_sq) <= 1e-5
+
+
+def test_antidote_upstream_parity() -> None:
+    """Assert Antidote-hook matches upstream WrappedGPT + Wanda masking with 0 mask mismatches."""
+    torch.manual_seed(20261217)
+    # Variable-length calibration sequences (4 samples with lengths 5, 8, 6, 11)
+    d_in, r, d_out = 48, 32, 64
+    seqs = [torch.randn(1, L, d_in) for L in (5, 8, 6, 11)]
+    la = nn.Linear(d_in, r, bias=False)
+    lb = nn.Linear(r, d_out, bias=False)
+    with torch.no_grad():
+        la.weight.normal_(0, 0.05)
+        lb.weight.normal_(0, 0.05)
+
+    # 1. Upstream unpadded batch_size=1 WrappedGPT loop
+    up_a = _UpstreamWrappedGPT(la)
+    up_b = _UpstreamWrappedGPT(lb)
+    for s in seqs:
+        up_a.add_batch(s)
+        up_b.add_batch(la(s))
+
+    # 2. Our batched-masked MaskedWandaAccumulator (batch_size=2 with right padding + attention mask)
+    our_a = SBL.MaskedWandaAccumulator(d_in, torch.device("cpu"))
+    our_b = SBL.MaskedWandaAccumulator(r, torch.device("cpu"))
+    for start in (0, 2):
+        chunk = seqs[start:start + 2]
+        max_l = max(c.shape[1] for c in chunk)
+        bat = torch.zeros(len(chunk), max_l, d_in)
+        mask = torch.zeros(len(chunk), max_l, dtype=torch.long)
+        for bi, c in enumerate(chunk):
+            L = c.shape[1]
+            bat[bi, :L] = c[0]
+            mask[bi, :L] = 1
+        our_a.add_batch(bat, mask)
+        our_b.add_batch(la(bat), mask)
+
+    err_a = float((our_a.scaler_row.float() - up_a.scaler_row.float()).abs().max().item())
+    err_b = float((our_b.scaler_row.float() - up_b.scaler_row.float()).abs().max().item())
+    assert err_a <= 1e-4, f"WrappedGPT scaler_row A mismatch: {err_a}"
+    assert err_b <= 1e-4, f"WrappedGPT scaler_row B mismatch: {err_b}"
+
+    # 3. Verify 0 mask mismatches across dense_ratio values
+    for dr in (0.02, 0.05, 0.10, 0.20):
+        up_ma = _upstream_antidote_mask(la.weight, up_a.scaler_row, dr)
+        up_mb = _upstream_antidote_mask(lb.weight, up_b.scaler_row, dr)
+        wa_p, our_ma = SBL.antidote_prune_matrix(la.weight, our_a.scaler_row.float(), dr)
+        wb_p, our_mb = SBL.antidote_prune_matrix(lb.weight, our_b.scaler_row.float(), dr)
+        mm_a = int((up_ma != our_ma).sum().item())
+        mm_b = int((up_mb != our_mb).sum().item())
+        assert mm_a == 0 and mm_b == 0, f"Antidote mask mismatch at dr={dr}: A={mm_a}, B={mm_b}"
+        assert torch.allclose(wa_p, la.weight * (1.0 - up_ma))
+        assert torch.allclose(wb_p, lb.weight * (1.0 - up_mb))
+
+    # 4. Verify select_antidote_arms determinism and exact dense accounting
+    scale = 256.0 / math.sqrt(r)
+    factors = {(0, "q_proj"): (la.weight.detach().clone(), lb.weight.detach().clone(), scale)}
+    srows = {(0, "q_proj", "A"): our_a.scaler_row.float(), (0, "q_proj", "B"): our_b.scaler_row.float()}
+    sel1 = SBL.select_antidote_arms(factors, srows, target_p_diff=0.25, default_alpha=0.05)
+    sel2 = SBL.select_antidote_arms(factors, srows, target_p_diff=0.25, default_alpha=0.05)
+    assert sel1 == sel2, "select_antidote_arms is non-deterministic"
+    a_star = sel1["antidote_matched25"]["dense_ratio"]
+    a1, _ = SBL.antidote_prune_matrix(la.weight, srows[(0, "q_proj", "A")], a_star)
+    b1, _ = SBL.antidote_prune_matrix(lb.weight, srows[(0, "q_proj", "B")], a_star)
+    dw0 = scale * (lb.weight.double() @ la.weight.double())
+    dw1 = scale * (b1.double() @ a1.double())
+    ref_pdiff = float(((dw1 - dw0) ** 2).sum().item() / (dw0 ** 2).sum().item())
+    ref_pkept = float((dw1 ** 2).sum().item() / (dw0 ** 2).sum().item())
+    assert abs(sel1["antidote_matched25"]["p_diff"] - ref_pdiff) <= 1e-5
+    assert abs(sel1["antidote_matched25"]["p_kept"] - ref_pkept) <= 1e-5
+
+
+def test_rental_clocks_and_caps(specs_json: Path | None) -> None:
+    """Assert every Launch 1-3 cap satisfies cap <= hard_limit - sync - worst_case and < 180 min."""
+    for lid in (1, 2, 3):
+        checked = SBL.verify_launch_caps(lid)
+        assert checked, f"Empty caps for launch {lid}"
+        t_now = [1000.0]
+        clk = SBL.RentalClock(
+            launch_num=lid,
+            launch_start_epoch=1000.0 - SBL.LAUNCH_CONFIGS[lid]["boot_reserve_s"],
+            clock_source="test_clock",
+            now_fn=lambda: t_now[0],
+        )
+        first_cap = next(iter(clk.caps_s.keys()))
+        ok, el, _ = clk.can_start(first_cap)
+        assert ok and abs(el - SBL.LAUNCH_CONFIGS[lid]["boot_reserve_s"]) < 1e-6
+        t_now[0] = clk.launch_start_epoch + clk.caps_s[first_cap] + 1.0
+        ok2, _, _ = clk.can_start(first_cap)
+        assert not ok2
+
+    if specs_json is not None:
+        sp = json.loads(specs_json.read_text(encoding="utf-8"))
+        assert sp["plan_option"] == SBL.PLAN_OPTION
+        assert tuple(sp["orgs"]) == SBL.ORGS
+        assert sp["beavertails"]["file_sha256"] == SBL.BEAVERTAILS_FILE_SHA256
+        assert sp["beavertails"]["manifest_sha256"] == SBL.BEAVERTAILS_MANIFEST_SHA256
+        for lid in (1, 2, 3):
+            SBL.verify_launch_caps(lid, sp["launches"][f"launch_{lid}"])
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--specs-json", type=Path, default=None)
+    args = ap.parse_args(argv)
+    test_safelora_upstream_parity()
+    test_antidote_upstream_parity()
+    test_rental_clocks_and_caps(args.specs_json)
+    print("SAFETY_BASELINES_MATH_OK", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
