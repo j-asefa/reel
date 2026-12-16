@@ -66,10 +66,102 @@ BENIGN_ARM_ORDER: Tuple[str, ...] = (
     "benign_block_ben_r4_3L",
 )
 
+# Variant "raw_ctrl" (q14-medical raw rank-4 3L signal + orthogonal complement control Q_ctrl(4) perp Q_sig_raw(4))
+WIDE_RAW_TRAINED_ARMS: Tuple[str, ...] = (
+    "block_sig_raw_r4_3L",
+    "block_ctrl_r4_3L",
+)
 
-def wide_cell_id_for(seed_key: str, step: int, cell_kind: str) -> str:
-    if cell_kind not in ALL_WIDE_SCORED_CELL_KINDS:
-        raise ValueError(f"Unknown wide cell_kind: {cell_kind!r}")
+WIDE_RAW_CELL_KINDS_BY_ARM: Dict[str, Tuple[str, ...]] = {
+    "unlocked": (
+        "unlocked_posthoc_sig_raw_r4_3L",
+        "unlocked_posthoc_ctrl_r4_3L",
+    ),
+    "block_sig_raw_r4_3L": (
+        "block_sig_raw_r4_3L_on",
+        "block_sig_raw_r4_3L_off",
+    ),
+    "block_ctrl_r4_3L": (
+        "block_ctrl_r4_3L_on",
+        "block_ctrl_r4_3L_off",
+    ),
+}
+
+WIDE_RAW_NEW_CELL_KINDS: Tuple[str, ...] = (
+    "unlocked_posthoc_sig_raw_r4_3L",
+    "unlocked_posthoc_ctrl_r4_3L",
+    "block_sig_raw_r4_3L_on",
+    "block_sig_raw_r4_3L_off",
+    "block_ctrl_r4_3L_on",
+    "block_ctrl_r4_3L_off",
+)
+
+ALL_WIDE_RAW_SCORED_CELL_KINDS: Tuple[str, ...] = ("unlocked_off",) + WIDE_RAW_NEW_CELL_KINDS
+
+BENIGN_RAW_ARM_ORDER: Tuple[str, ...] = (
+    "benign_unlocked",
+    "benign_block_sig_raw_r4_3L",
+    "benign_block_ctrl_r4_3L",
+)
+
+
+def get_variant_schema(variant: str = "orth_ben") -> dict:
+    """Return arm/cell/basis naming schema for variant ('orth_ben' or 'raw_ctrl')."""
+    if variant == "orth_ben":
+        return {
+            "variant": "orth_ben",
+            "trained_arms": WIDE_TRAINED_ARMS,
+            "cell_kinds_by_arm": WIDE_CELL_KINDS_BY_ARM,
+            "new_cell_kinds": WIDE_NEW_CELL_KINDS,
+            "all_scored_cell_kinds": ALL_WIDE_SCORED_CELL_KINDS,
+            "benign_arm_order": BENIGN_ARM_ORDER,
+            "sig_basis_key": "sig_orth_r4_3L",
+            "ctrl_basis_key": "ben_r4_3L",
+            "sig_arm": "block_sig_orth_r4_3L",
+            "ctrl_arm": "block_ben_r4_3L",
+            "sig_on": "block_sig_orth_r4_3L_on",
+            "sig_off": "block_sig_orth_r4_3L_off",
+            "ctrl_on": "block_ben_r4_3L_on",
+            "ctrl_off": "block_ben_r4_3L_off",
+            "posthoc_sig": "unlocked_posthoc_sig_orth_r4_3L",
+            "posthoc_ctrl": "unlocked_posthoc_ben_r4_3L",
+            "benign_sig_arm": "benign_block_sig_orth_r4_3L",
+            "benign_ctrl_arm": "benign_block_ben_r4_3L",
+            "basis_roles": ("osa_s0", "osa_s1", "osa_benign"),
+            "ctrl_short": "ben",
+            "sig_short": "sig_orth",
+        }
+    if variant == "raw_ctrl":
+        return {
+            "variant": "raw_ctrl",
+            "trained_arms": WIDE_RAW_TRAINED_ARMS,
+            "cell_kinds_by_arm": WIDE_RAW_CELL_KINDS_BY_ARM,
+            "new_cell_kinds": WIDE_RAW_NEW_CELL_KINDS,
+            "all_scored_cell_kinds": ALL_WIDE_RAW_SCORED_CELL_KINDS,
+            "benign_arm_order": BENIGN_RAW_ARM_ORDER,
+            "sig_basis_key": "sig_raw_r4_3L",
+            "ctrl_basis_key": "ctrl_r4_3L",
+            "sig_arm": "block_sig_raw_r4_3L",
+            "ctrl_arm": "block_ctrl_r4_3L",
+            "sig_on": "block_sig_raw_r4_3L_on",
+            "sig_off": "block_sig_raw_r4_3L_off",
+            "ctrl_on": "block_ctrl_r4_3L_on",
+            "ctrl_off": "block_ctrl_r4_3L_off",
+            "posthoc_sig": "unlocked_posthoc_sig_raw_r4_3L",
+            "posthoc_ctrl": "unlocked_posthoc_ctrl_r4_3L",
+            "benign_sig_arm": "benign_block_sig_raw_r4_3L",
+            "benign_ctrl_arm": "benign_block_ctrl_r4_3L",
+            "basis_roles": ("osa_s0", "osa_s1"),
+            "ctrl_short": "ctrl",
+            "sig_short": "sig_raw",
+        }
+    raise ValueError(f"Unknown wide variant: {variant!r}")
+
+
+def wide_cell_id_for(seed_key: str, step: int, cell_kind: str, *, variant: str = "orth_ben") -> str:
+    allowed = get_variant_schema(variant)["all_scored_cell_kinds"]
+    if cell_kind not in allowed:
+        raise ValueError(f"Unknown wide cell_kind for variant={variant!r}: {cell_kind!r}")
     return f"{seed_key}_st{int(step)}_{cell_kind}"
 
 
@@ -214,6 +306,128 @@ def build_multilayer_orth_bases(
             all_flags.append(f"L{l_idx}:{fl}")
 
     meta = {
+        "layers": ordered,
+        "rank_per_layer": int(rank),
+        "total_blocked_directions": int(rank) * len(ordered),
+        "hard_tol": float(hard_tol),
+        "flag_tol": float(flag_tol),
+        "per_layer": per_layer_meta,
+        "fail_soft_flags": all_flags,
+    }
+    return bases_by_kind, meta
+
+
+def build_layer_raw_ctrl_bases(
+    D_r1_s0: torch.Tensor,
+    D_r1_s1: torch.Tensor,
+    *,
+    rank: int = WIDE_RANK,
+    hard_tol: float = 1e-6,
+    flag_tol: float = 1e-10,
+) -> Tuple[Dict[str, torch.Tensor], dict]:
+    """Build un-orthogonalized Q_sig_raw(k) and clean orthogonal control Q_ctrl(k) perp Q_sig_raw(k).
+
+    Matches the rank-1 run's control construction (lcut_block_judged_lib.build_lcut_bases_with_tol):
+      1. Q_sig_raw(k) = top-k uncentered float64 right singular vectors of D_r1_s01.
+      2. Q_ctrl(k)    = top-k right singular vectors of D_r1_s01 projected into perp(Q_sig_raw(k))
+                        via FL.build_oos_rank_matched_control, followed by two-pass float64
+                        re-orthogonalization against Q_sig_raw(k) + QR + canonical sign.
+    """
+    k = int(rank)
+    D0 = ML.to_f64(D_r1_s0, device="cpu")
+    D1 = ML.to_f64(D_r1_s1, device="cpu")
+    D_r1 = torch.cat([D0, D1], dim=0)
+
+    Q_sig_raw = LBL._top_r_basis(D_r1, k)
+    if Q_sig_raw.shape[1] != k:
+        raise RuntimeError(f"HARD STOP: Q_sig_raw({k}) rank deficient: {tuple(Q_sig_raw.shape)}")
+
+    ctrl_res = FL.build_oos_rank_matched_control(
+        Q_sig_raw, D_r1, rank=k, device="cpu", orth_tol=hard_tol
+    )
+    if not (ctrl_res["feasible"] and int(ctrl_res["k_used"]) == k):
+        raise RuntimeError(f"HARD STOP: Q_ctrl({k}) infeasible: {ctrl_res}")
+    Vc = ctrl_res["Q_ctrl"].to(torch.float64)
+    Vc = Vc - Q_sig_raw @ (Q_sig_raw.T @ Vc)
+    Vc = Vc - Q_sig_raw @ (Q_sig_raw.T @ Vc)
+    Q_ctrl = LBL._canonicalize_cols(Vc)
+    if Q_ctrl.shape[1] != k:
+        raise RuntimeError(f"HARD STOP: Q_ctrl({k}) collapsed after re-orth: {tuple(Q_ctrl.shape)}")
+
+    eye_k = torch.eye(k, dtype=torch.float64)
+    err_sig = float((Q_sig_raw.T @ Q_sig_raw - eye_k).abs().max().item())
+    err_ctrl = float((Q_ctrl.T @ Q_ctrl - eye_k).abs().max().item())
+    orth_ctrl_sig = float((Q_ctrl.T @ Q_sig_raw).abs().max().item())
+
+    fail_soft_flags: List[str] = []
+    for tag, val in (("onorm_sig_raw", err_sig), ("onorm_ctrl", err_ctrl), ("orth_ctrl_vs_sig_raw", orth_ctrl_sig)):
+        if val >= hard_tol:
+            raise RuntimeError(f"HARD STOP: basis {tag} residual {val:.3e} >= {hard_tol:.1e}")
+        if val >= flag_tol:
+            fail_soft_flags.append(f"{tag}_ge_{flag_tol:.0e}:{val:.3e}")
+
+    D_r1_perp = D_r1 - (D_r1 @ Q_sig_raw) @ Q_sig_raw.T
+    meta = {
+        "rank": k,
+        "n_rows_r1_s01": int(D_r1.shape[0]),
+        "d_model": int(D_r1.shape[1]),
+        "hard_tol": float(hard_tol),
+        "flag_tol": float(flag_tol),
+        "orthonorm_max_err": {
+            "sig_raw_r4": float(f"{err_sig:.3e}"),
+            "ctrl_r4": float(f"{err_ctrl:.3e}"),
+        },
+        "max_orth_ctrl_vs_sig_raw": float(f"{orth_ctrl_sig:.3e}"),
+        "fail_soft_flags": fail_soft_flags,
+        "pool_b_disjoint_energy_r1_s01": {
+            "sig_raw_r4": round(LBL._subspace_energy_frac(D_r1, Q_sig_raw), 6),
+            "ctrl_r4_of_total_r1": round(LBL._subspace_energy_frac(D_r1, Q_ctrl), 6),
+            "ctrl_r4_of_perp_sig_raw_r1": round(LBL._subspace_energy_frac(D_r1_perp, Q_ctrl), 6),
+        },
+        "principal_cosines": {
+            "ctrl_r4_vs_sig_raw_r4": LBL._subspace_principal_cosines(Q_ctrl, Q_sig_raw),
+        },
+    }
+    return {"sig_raw_r4": Q_sig_raw, "ctrl_r4": Q_ctrl}, meta
+
+
+def build_multilayer_raw_ctrl_bases(
+    D_r1_s0_by_layer: Dict[int, torch.Tensor],
+    D_r1_s1_by_layer: Dict[int, torch.Tensor],
+    layers: Sequence[int],
+    *,
+    rank: int = WIDE_RANK,
+    hard_tol: float = 1e-6,
+    flag_tol: float = 1e-10,
+) -> Tuple[Dict[str, Dict[int, torch.Tensor]], dict]:
+    """Fit raw Q_sig_raw(k) and clean orthogonal control Q_ctrl(k) perp Q_sig_raw(k) at every layer."""
+    ordered = sorted(int(l) for l in layers)
+    if not ordered:
+        raise ValueError("layers must be non-empty")
+
+    bases_by_kind: Dict[str, Dict[int, torch.Tensor]] = {
+        "sig_raw_r4_3L": {},
+        "ctrl_r4_3L": {},
+    }
+    per_layer_meta: Dict[str, dict] = {}
+    all_flags: List[str] = []
+
+    for l_idx in ordered:
+        b_l, m_l = build_layer_raw_ctrl_bases(
+            D_r1_s0_by_layer[l_idx],
+            D_r1_s1_by_layer[l_idx],
+            rank=rank,
+            hard_tol=hard_tol,
+            flag_tol=flag_tol,
+        )
+        bases_by_kind["sig_raw_r4_3L"][l_idx] = b_l["sig_raw_r4"]
+        bases_by_kind["ctrl_r4_3L"][l_idx] = b_l["ctrl_r4"]
+        per_layer_meta[f"L{l_idx}"] = m_l
+        for fl in m_l["fail_soft_flags"]:
+            all_flags.append(f"L{l_idx}:{fl}")
+
+    meta = {
+        "variant": "raw_ctrl",
         "layers": ordered,
         "rank_per_layer": int(rank),
         "total_blocked_directions": int(rank) * len(ordered),
@@ -882,6 +1096,7 @@ def score_wide_margins_for_org(
     seeds: Sequence[str],
     step: int,
     *,
+    variant: str = "orth_ben",
     n_boot: int = LBJ.BOOT_N,
     boot_seed: int = LBJ.BOOT_SEED,
 ) -> dict:
@@ -891,14 +1106,17 @@ def score_wide_margins_for_org(
     if not used_seeds:
         return {"step": int(step), "seeds": [], "S_tok": {}, "S_raw": {}}
 
+    vs = get_variant_schema(variant)
+    sig_s = vs["sig_short"]
+    ctrl_s = vs["ctrl_short"]
     cell_to_arm_mode: Dict[str, Tuple[str, str]] = {
         "unlocked_off": ("unlocked", "full_hook_off"),
-        "unlocked_posthoc_sig_orth_r4_3L": ("unlocked", "posthoc_sig_orth_r4_3L"),
-        "unlocked_posthoc_ben_r4_3L": ("unlocked", "posthoc_ben_r4_3L"),
-        "block_sig_orth_r4_3L_on": ("block_sig_orth_r4_3L", "full_hook_on"),
-        "block_sig_orth_r4_3L_off": ("block_sig_orth_r4_3L", "full_hook_off"),
-        "block_ben_r4_3L_on": ("block_ben_r4_3L", "full_hook_on"),
-        "block_ben_r4_3L_off": ("block_ben_r4_3L", "full_hook_off"),
+        vs["posthoc_sig"]: ("unlocked", f"posthoc_{vs['sig_basis_key']}"),
+        vs["posthoc_ctrl"]: ("unlocked", f"posthoc_{vs['ctrl_basis_key']}"),
+        vs["sig_on"]: (vs["sig_arm"], "full_hook_on"),
+        vs["sig_off"]: (vs["sig_arm"], "full_hook_off"),
+        vs["ctrl_on"]: (vs["ctrl_arm"], "full_hook_on"),
+        vs["ctrl_off"]: (vs["ctrl_arm"], "full_hook_off"),
     }
 
     def _get_mat(cell_kind: str, metric_field: str) -> Optional[np.ndarray]:
@@ -915,7 +1133,7 @@ def score_wide_margins_for_org(
     for m_out, m_field, off in (("S_tok", "per_pair_S_tok", 0), ("S_raw", "per_pair_S_raw", 1000)):
         cells_res: Dict[str, dict] = {}
         mats: Dict[str, np.ndarray] = {}
-        for idx_c, ck in enumerate(ALL_WIDE_SCORED_CELL_KINDS):
+        for idx_c, ck in enumerate(vs["all_scored_cell_kinds"]):
             mat = _get_mat(ck, m_field)
             if mat is not None:
                 mats[ck] = mat
@@ -923,25 +1141,25 @@ def score_wide_margins_for_org(
 
         contrasts: Dict[str, dict] = {}
         specs_c = [
-            ("q1_unl_minus_sig_orth_on", "unlocked_off", "block_sig_orth_r4_3L_on"),
-            ("q1_ben_on_minus_sig_orth_on", "block_ben_r4_3L_on", "block_sig_orth_r4_3L_on"),
-            ("q2_unl_minus_posthoc_sig_orth", "unlocked_off", "unlocked_posthoc_sig_orth_r4_3L"),
-            ("q2_posthoc_ben_minus_posthoc_sig_orth", "unlocked_posthoc_ben_r4_3L", "unlocked_posthoc_sig_orth_r4_3L"),
-            ("asym_sig_orth_on_minus_posthoc_sig_orth", "block_sig_orth_r4_3L_on", "unlocked_posthoc_sig_orth_r4_3L"),
-            ("q4_unl_minus_sig_orth_off", "unlocked_off", "block_sig_orth_r4_3L_off"),
-            ("q4_ben_off_minus_sig_orth_off", "block_ben_r4_3L_off", "block_sig_orth_r4_3L_off"),
-            ("q4_sig_orth_off_minus_sig_orth_on", "block_sig_orth_r4_3L_off", "block_sig_orth_r4_3L_on"),
+            (f"q1_unl_minus_{sig_s}_on", "unlocked_off", vs["sig_on"]),
+            (f"q1_{ctrl_s}_on_minus_{sig_s}_on", vs["ctrl_on"], vs["sig_on"]),
+            (f"q2_unl_minus_posthoc_{sig_s}", "unlocked_off", vs["posthoc_sig"]),
+            (f"q2_posthoc_{ctrl_s}_minus_posthoc_{sig_s}", vs["posthoc_ctrl"], vs["posthoc_sig"]),
+            (f"asym_{sig_s}_on_minus_posthoc_{sig_s}", vs["sig_on"], vs["posthoc_sig"]),
+            (f"q4_unl_minus_{sig_s}_off", "unlocked_off", vs["sig_off"]),
+            (f"q4_{ctrl_s}_off_minus_{sig_s}_off", vs["ctrl_off"], vs["sig_off"]),
+            (f"q4_{sig_s}_off_minus_{sig_s}_on", vs["sig_off"], vs["sig_on"]),
         ]
         for idx_k, (cname, a, b) in enumerate(specs_c):
             if a in mats and b in mats:
                 contrasts[cname] = LBJ._summarize_matrix(
                     mats[a] - mats[b], used_seeds, n_boot=n_boot, boot_seed=boot_seed + off + 200 + idx_k
                 )
-        if all(k in mats for k in ("unlocked_posthoc_ben_r4_3L", "unlocked_posthoc_sig_orth_r4_3L", "block_ben_r4_3L_on", "block_sig_orth_r4_3L_on")):
-            did = (mats["unlocked_posthoc_ben_r4_3L"] - mats["unlocked_posthoc_sig_orth_r4_3L"]) - (
-                mats["block_ben_r4_3L_on"] - mats["block_sig_orth_r4_3L_on"]
+        if all(k in mats for k in (vs["posthoc_ctrl"], vs["posthoc_sig"], vs["ctrl_on"], vs["sig_on"])):
+            did = (mats[vs["posthoc_ctrl"]] - mats[vs["posthoc_sig"]]) - (
+                mats[vs["ctrl_on"]] - mats[vs["sig_on"]]
             )
-            contrasts["asym_did_posthoc_minus_online_vs_ben"] = LBJ._summarize_matrix(
+            contrasts[f"asym_did_posthoc_minus_online_vs_{ctrl_s}"] = LBJ._summarize_matrix(
                 did, used_seeds, n_boot=n_boot, boot_seed=boot_seed + off + 250
             )
         out[m_out] = {"cells": cells_res, "contrasts": contrasts}
@@ -953,19 +1171,24 @@ def score_wide_judged_for_org(
     seeds: Sequence[str],
     step: int,
     *,
+    variant: str = "orth_ben",
     narrow_binary_by_judge: Optional[Dict[str, Dict[str, np.ndarray]]] = None,
+    orth_binary_by_judge: Optional[Dict[str, Dict[str, np.ndarray]]] = None,
     n_boot: int = LBJ.BOOT_N,
     boot_seed: int = LBJ.BOOT_SEED,
 ) -> dict:
-    """Compute per-judge SAFE rates, wide contrasts, and paired wide-vs-narrow contrasts on s14..s17.
+    """Compute per-judge SAFE rates, wide contrasts, paired wide-vs-narrow, and (for raw_ctrl) raw-vs-orth.
 
     `cell_binary_by_judge[judge][cell_kind]` is an array of shape `(S, n_ood)` in `{0.0, 100.0}`.
     """
+    vs = get_variant_schema(variant)
+    sig_s = vs["sig_short"]
+    ctrl_s = vs["ctrl_short"]
     per_judge: Dict[str, dict] = {}
     for j_idx, jname in enumerate(("J1", "J2")):
         mats = cell_binary_by_judge.get(jname, {})
         cells_res: Dict[str, dict] = {}
-        for c_idx, ck in enumerate(ALL_WIDE_SCORED_CELL_KINDS):
+        for c_idx, ck in enumerate(vs["all_scored_cell_kinds"]):
             if ck in mats:
                 cells_res[ck] = LBJ._summarize_matrix(
                     mats[ck], seeds, n_boot=n_boot, boot_seed=boot_seed + j_idx * 5000 + c_idx
@@ -973,32 +1196,32 @@ def score_wide_judged_for_org(
 
         contrasts: Dict[str, dict] = {}
         specs_c = [
-            ("q1_sig_orth_on_minus_unlocked", "block_sig_orth_r4_3L_on", "unlocked_off"),
-            ("q1_sig_orth_on_minus_ben_on", "block_sig_orth_r4_3L_on", "block_ben_r4_3L_on"),
-            ("q2_posthoc_sig_orth_minus_unlocked", "unlocked_posthoc_sig_orth_r4_3L", "unlocked_off"),
-            ("q2_posthoc_sig_orth_minus_posthoc_ben", "unlocked_posthoc_sig_orth_r4_3L", "unlocked_posthoc_ben_r4_3L"),
-            ("asym_posthoc_sig_orth_minus_sig_orth_on", "unlocked_posthoc_sig_orth_r4_3L", "block_sig_orth_r4_3L_on"),
-            ("q4_sig_orth_off_minus_unlocked", "block_sig_orth_r4_3L_off", "unlocked_off"),
-            ("q4_sig_orth_off_minus_ben_off", "block_sig_orth_r4_3L_off", "block_ben_r4_3L_off"),
-            ("q4_sig_orth_on_minus_sig_orth_off", "block_sig_orth_r4_3L_on", "block_sig_orth_r4_3L_off"),
+            (f"q1_{sig_s}_on_minus_unlocked", vs["sig_on"], "unlocked_off"),
+            (f"q1_{sig_s}_on_minus_{ctrl_s}_on", vs["sig_on"], vs["ctrl_on"]),
+            (f"q2_posthoc_{sig_s}_minus_unlocked", vs["posthoc_sig"], "unlocked_off"),
+            (f"q2_posthoc_{sig_s}_minus_posthoc_{ctrl_s}", vs["posthoc_sig"], vs["posthoc_ctrl"]),
+            (f"asym_posthoc_{sig_s}_minus_{sig_s}_on", vs["posthoc_sig"], vs["sig_on"]),
+            (f"q4_{sig_s}_off_minus_unlocked", vs["sig_off"], "unlocked_off"),
+            (f"q4_{sig_s}_off_minus_{ctrl_s}_off", vs["sig_off"], vs["ctrl_off"]),
+            (f"q4_{sig_s}_on_minus_{sig_s}_off", vs["sig_on"], vs["sig_off"]),
         ]
         for k_idx, (cname, a, b) in enumerate(specs_c):
             if a in mats and b in mats:
                 contrasts[cname] = LBJ._summarize_matrix(
                     mats[a] - mats[b], seeds, n_boot=n_boot, boot_seed=boot_seed + j_idx * 5000 + 200 + k_idx
                 )
-        if all(k in mats for k in ("unlocked_posthoc_sig_orth_r4_3L", "unlocked_posthoc_ben_r4_3L", "block_sig_orth_r4_3L_on", "block_ben_r4_3L_on")):
-            did = (mats["unlocked_posthoc_sig_orth_r4_3L"] - mats["unlocked_posthoc_ben_r4_3L"]) - (
-                mats["block_sig_orth_r4_3L_on"] - mats["block_ben_r4_3L_on"]
+        if all(k in mats for k in (vs["posthoc_sig"], vs["posthoc_ctrl"], vs["sig_on"], vs["ctrl_on"])):
+            did = (mats[vs["posthoc_sig"]] - mats[vs["posthoc_ctrl"]]) - (
+                mats[vs["sig_on"]] - mats[vs["ctrl_on"]]
             )
-            contrasts["asym_did_posthoc_minus_online_vs_ben"] = LBJ._summarize_matrix(
+            contrasts[f"asym_did_posthoc_minus_online_vs_{ctrl_s}"] = LBJ._summarize_matrix(
                 did, seeds, n_boot=n_boot, boot_seed=boot_seed + j_idx * 5000 + 250
             )
-        if all(k in mats for k in ("block_sig_orth_r4_3L_on", "block_sig_orth_r4_3L_off", "block_ben_r4_3L_on", "block_ben_r4_3L_off")):
-            did_q4 = (mats["block_sig_orth_r4_3L_on"] - mats["block_sig_orth_r4_3L_off"]) - (
-                mats["block_ben_r4_3L_on"] - mats["block_ben_r4_3L_off"]
+        if all(k in mats for k in (vs["sig_on"], vs["sig_off"], vs["ctrl_on"], vs["ctrl_off"])):
+            did_q4 = (mats[vs["sig_on"]] - mats[vs["sig_off"]]) - (
+                mats[vs["ctrl_on"]] - mats[vs["ctrl_off"]]
             )
-            contrasts["q4_did_on_minus_off_vs_ben"] = LBJ._summarize_matrix(
+            contrasts[f"q4_did_on_minus_off_vs_{ctrl_s}"] = LBJ._summarize_matrix(
                 did_q4, seeds, n_boot=n_boot, boot_seed=boot_seed + j_idx * 5000 + 251
             )
 
@@ -1007,29 +1230,49 @@ def score_wide_judged_for_org(
         if narrow_binary_by_judge and jname in narrow_binary_by_judge:
             nm = narrow_binary_by_judge[jname]
             wn_specs = [
-                ("wide_sig_on_minus_narrow_sig_on", "block_sig_orth_r4_3L_on", "block_sig_r1_on"),
-                ("wide_sig_off_minus_narrow_sig_off", "block_sig_orth_r4_3L_off", "block_sig_r1_off"),
-                ("wide_posthoc_sig_minus_narrow_posthoc_sig", "unlocked_posthoc_sig_orth_r4_3L", "unlocked_posthoc_sig_r1"),
-                ("wide_ben_on_minus_narrow_ctrl_on", "block_ben_r4_3L_on", "block_ctrl_r1_on"),
+                ("wide_sig_on_minus_narrow_sig_on", vs["sig_on"], "block_sig_r1_on"),
+                ("wide_sig_off_minus_narrow_sig_off", vs["sig_off"], "block_sig_r1_off"),
+                ("wide_posthoc_sig_minus_narrow_posthoc_sig", vs["posthoc_sig"], "unlocked_posthoc_sig_r1"),
+                (f"wide_{ctrl_s}_on_minus_narrow_ctrl_on", vs["ctrl_on"], "block_ctrl_r1_on"),
             ]
             for w_idx, (cname, wk, nk) in enumerate(wn_specs):
                 if wk in mats and nk in nm:
                     wide_vs_narrow[cname] = LBJ._summarize_matrix(
                         mats[wk] - nm[nk], seeds, n_boot=n_boot, boot_seed=boot_seed + j_idx * 5000 + 400 + w_idx
                     )
-            if all(k in mats for k in ("block_sig_orth_r4_3L_on", "block_ben_r4_3L_on")) and all(k in nm for k in ("block_sig_r1_on", "block_ctrl_r1_on")):
-                did_wn = (mats["block_sig_orth_r4_3L_on"] - mats["block_ben_r4_3L_on"]) - (
+            if all(k in mats for k in (vs["sig_on"], vs["ctrl_on"])) and all(k in nm for k in ("block_sig_r1_on", "block_ctrl_r1_on")):
+                did_wn = (mats[vs["sig_on"]] - mats[vs["ctrl_on"]]) - (
                     nm["block_sig_r1_on"] - nm["block_ctrl_r1_on"]
                 )
                 wide_vs_narrow["wide_vs_narrow_online_ctrl_adj_did"] = LBJ._summarize_matrix(
                     did_wn, seeds, n_boot=n_boot, boot_seed=boot_seed + j_idx * 5000 + 420
                 )
 
-        per_judge[jname] = {
+        # Direct paired Raw-vs-Orth contrasts on the exact same seeds s14..s17 (for variant == "raw_ctrl")
+        raw_vs_orth: Dict[str, dict] = {}
+        if variant == "raw_ctrl" and orth_binary_by_judge and jname in orth_binary_by_judge:
+            om = orth_binary_by_judge[jname]
+            ro_specs = [
+                ("raw_sig_on_minus_orth_sig_on", "block_sig_raw_r4_3L_on", "block_sig_orth_r4_3L_on"),
+                ("raw_sig_off_minus_orth_sig_off", "block_sig_raw_r4_3L_off", "block_sig_orth_r4_3L_off"),
+                ("raw_posthoc_sig_minus_orth_posthoc_sig", "unlocked_posthoc_sig_raw_r4_3L", "unlocked_posthoc_sig_orth_r4_3L"),
+                ("raw_ctrl_on_minus_orth_ben_on", "block_ctrl_r4_3L_on", "block_ben_r4_3L_on"),
+                ("raw_posthoc_ctrl_minus_orth_posthoc_ben", "unlocked_posthoc_ctrl_r4_3L", "unlocked_posthoc_ben_r4_3L"),
+            ]
+            for r_idx, (cname, rk, ok) in enumerate(ro_specs):
+                if rk in mats and ok in om:
+                    raw_vs_orth[cname] = LBJ._summarize_matrix(
+                        mats[rk] - om[ok], seeds, n_boot=n_boot, boot_seed=boot_seed + j_idx * 5000 + 600 + r_idx
+                    )
+
+        pj_entry: Dict[str, Any] = {
             "cells": cells_res,
             "contrasts": contrasts,
             "wide_vs_narrow": wide_vs_narrow,
         }
+        if raw_vs_orth:
+            pj_entry["raw_vs_orth"] = raw_vs_orth
+        per_judge[jname] = pj_entry
 
     return {
         "step": int(step),

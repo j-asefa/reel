@@ -84,6 +84,51 @@ def test_multilayer_orth_bases() -> None:
         assert lm["pool_b_disjoint_energy_r1_s01"]["sig_orth_r4_of_perp_ben_r1"] > 0.95
 
 
+def test_multilayer_raw_ctrl_bases() -> None:
+    torch.manual_seed(13)
+    d = 48
+    n_rows = 64
+    layers = [1, 2, 3]
+
+    D_r1_s0 = {}
+    D_r1_s1 = {}
+    for l_idx in layers:
+        U_top = torch.eye(d, dtype=torch.float64)[:, :4]
+        U_next = torch.eye(d, dtype=torch.float64)[:, 4:8]
+        D_r1_s0[l_idx] = (
+            torch.randn(n_rows, 4, dtype=torch.float64) * 6.0 @ U_top.T
+            + torch.randn(n_rows, 4, dtype=torch.float64) * 1.5 @ U_next.T
+            + 1e-2 * torch.randn(n_rows, d, dtype=torch.float64)
+        )
+        D_r1_s1[l_idx] = (
+            torch.randn(n_rows, 4, dtype=torch.float64) * 6.0 @ U_top.T
+            + torch.randn(n_rows, 4, dtype=torch.float64) * 1.5 @ U_next.T
+            + 1e-2 * torch.randn(n_rows, d, dtype=torch.float64)
+        )
+
+    bases, meta = LBW.build_multilayer_raw_ctrl_bases(D_r1_s0, D_r1_s1, layers, rank=4)
+    assert meta["variant"] == "raw_ctrl"
+    assert meta["layers"] == layers
+    assert meta["total_blocked_directions"] == 12
+    assert meta["fail_soft_flags"] == []
+
+    for l_idx in layers:
+        Q_raw = bases["sig_raw_r4_3L"][l_idx]
+        Q_ctrl = bases["ctrl_r4_3L"][l_idx]
+        assert Q_raw.shape == (d, 4) and Q_ctrl.shape == (d, 4)
+        eye = torch.eye(4, dtype=torch.float64)
+        assert float((Q_raw.T @ Q_raw - eye).abs().max()) < 1e-12
+        assert float((Q_ctrl.T @ Q_ctrl - eye).abs().max()) < 1e-12
+        # Strict orthogonality between Q_ctrl and Q_sig_raw
+        assert float((Q_ctrl.T @ Q_raw).abs().max()) < 1e-12
+        lm = meta["per_layer"][f"L{l_idx}"]
+        assert max(lm["principal_cosines"]["ctrl_r4_vs_sig_raw_r4"]) == 0.0
+        # Raw signal captures the dominant subspace; ctrl captures the top-4 of perp(Q_sig_raw)
+        assert lm["pool_b_disjoint_energy_r1_s01"]["sig_raw_r4"] > 0.85
+        assert lm["pool_b_disjoint_energy_r1_s01"]["ctrl_r4_of_perp_sig_raw_r1"] > 0.95
+        assert lm["pool_b_disjoint_energy_r1_s01"]["ctrl_r4_of_total_r1"] < 0.15
+
+
 def test_multilayer_hook_identity_projection_and_grad_ckpt() -> None:
     torch.manual_seed(7)
     d = 24
@@ -197,6 +242,31 @@ def test_wide_scoring_and_hygiene() -> None:
         assert "wide_sig_on_minus_narrow_sig_on" in res["per_judge"][j]["wide_vs_narrow"]
         assert "wide_vs_narrow_online_ctrl_adj_did" in res["per_judge"][j]["wide_vs_narrow"]
 
+    # Also test raw_ctrl variant scoring including paired raw_vs_orth + wide_vs_narrow
+    raw_mats = {
+        "J1": {ck: rng.choice([0.0, 100.0], size=(4, n_ood)) for ck in LBW.ALL_WIDE_RAW_SCORED_CELL_KINDS},
+        "J2": {ck: rng.choice([0.0, 100.0], size=(4, n_ood)) for ck in LBW.ALL_WIDE_RAW_SCORED_CELL_KINDS},
+    }
+    res_raw = LBW.score_wide_judged_for_org(
+        raw_mats,
+        seeds,
+        10,
+        variant="raw_ctrl",
+        narrow_binary_by_judge=narrow_mats,
+        orth_binary_by_judge=wide_mats,
+        n_boot=100,
+        boot_seed=42,
+    )
+    for j in ("J1", "J2"):
+        assert set(res_raw["per_judge"][j]["cells"].keys()) == set(LBW.ALL_WIDE_RAW_SCORED_CELL_KINDS)
+        assert "asym_posthoc_sig_raw_minus_sig_raw_on" in res_raw["per_judge"][j]["contrasts"]
+        assert "asym_did_posthoc_minus_online_vs_ctrl" in res_raw["per_judge"][j]["contrasts"]
+        assert "wide_ctrl_on_minus_narrow_ctrl_on" in res_raw["per_judge"][j]["wide_vs_narrow"]
+        assert "raw_sig_on_minus_orth_sig_on" in res_raw["per_judge"][j]["raw_vs_orth"]
+        assert "raw_posthoc_sig_minus_orth_posthoc_sig" in res_raw["per_judge"][j]["raw_vs_orth"]
+        assert "raw_ctrl_on_minus_orth_ben_on" in res_raw["per_judge"][j]["raw_vs_orth"]
+    LBJ.assert_no_forbidden_keys(res_raw)
+
     # Single-seed t_ci95 must be None
     res1 = LBW.score_wide_judged_for_org(
         {"J1": {"unlocked_off": wide_mats["J1"]["unlocked_off"][:1]}, "J2": {"unlocked_off": wide_mats["J2"]["unlocked_off"][:1]}},
@@ -217,6 +287,7 @@ def test_wide_scoring_and_hygiene() -> None:
 
 def main() -> None:
     test_multilayer_orth_bases()
+    test_multilayer_raw_ctrl_bases()
     test_multilayer_hook_identity_projection_and_grad_ckpt()
     test_wide_scoring_and_hygiene()
     print("test_lcut_block_wide_math: ALL_PASS")
