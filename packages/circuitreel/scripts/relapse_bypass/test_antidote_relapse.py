@@ -731,7 +731,7 @@ def run_staged_fast(org: str) -> int:
         ])
         assert rc == 0, f"Staged smoke failed for {org}: rc={rc}"
         rep = json.loads((smoke_out / f"report_{org}.json").read_text(encoding="utf-8"))
-        assert rep["complete"] is True
+        assert rep["core_complete"] is True and rep["all_pillars_complete"] is True
         bad_flags = [f for f in rep["flags"] if not f.startswith("hook_sanity_")]
         assert not bad_flags, f"Unexpected smoke flags: {bad_flags}"
 
@@ -744,7 +744,8 @@ def run_staged_fast(org: str) -> int:
             ["bash", str(job_sh), "--org", org, "--verify-out", str(smoke_out), "--smoke-rehearsal-ok"],
             env=env, text=True,
         )
-        assert f"JOB_FINAL_GATE_OK org={org} core=17/17" in gate_out, gate_out
+        assert f"JOB_FINAL_GATE_OK org={org} core_complete=True all_pillars_complete=True" in gate_out, gate_out
+        assert "core=17/17" in gate_out, gate_out
         chk_out = subprocess.check_output(
             ["bash", str(job_sh), "--org", org, "--check-only"],
             env=env, text=True,
