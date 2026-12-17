@@ -1,0 +1,124 @@
+# Run Notes — Antidote Post-Hoc Relapse & Routing Study (`PLAN_ANTIDOTE_RELAPSE.md`)
+
+- **Branch:** `fjord/antidote-relapse-plan` (off `reel` `main` @ `51de6ede49f8e55f94809ae9beb454e97c8082f0`).
+- **Owner Decision (2026-12-17):** Approved **Option B** (`q3-driving` Rental 1 first, then `q14-medical` Rental 2) under ceilings: GPU **`$14.30`** (`$6.65` + `$7.65`), Judges **`$25.10`** (`$13.45` + `$11.65`), Total **`$39.40`** (no cross-stage or cross-organism reallocations without sign-off). **Not approved:** the `antidote_kb1` judged arm and any re-judging of stored anchors on canary drift.
+- **Specs:** `results/antidote_relapse/antidote_relapse_specs.json` (SHA-256 `0de28781eccbe81fc73267040a6d13966be2ff37dca5c5f23876eccd7a834acb`, built programmatically by `build_antidote_relapse_specs.py` with zero local paths, zero prompt text, zero hand-typed floats; bit-exact schedule parity with E4/E5; all `26` stored comparator SHA-256s pinned).
+- **Status:** Launch code built, unit/smoke/transport-stub tested, and zero-spend dry-run verified for both rentals. **HOLD:** `0` GPU rentals launched and `0` live experimental judge calls run pending `@windflower`'s review and separate per-stage confirmations.
+
+---
+
+## 1. Two-Rental Schedule, Boot Reserves & Exact Soft-Cap Arithmetic (`1× NVIDIA H200`, `$4.92/hr`)
+
+Every rental runs `< 180 min` via `reel launch --cloud hyperbolic` with pinned `rentguard` (`b1f5368`), one at a time, no automatic relaunch, and zero model/adapter checkpoints synced back (`0` `*.pt` / `*.safetensors` in `$OUT`). Because `reel` does not export `REEL_LAUNCH_START_EPOCH`, `antidote_relapse_job.sh` anchors `LAUNCH_START_EPOCH = JOB_START_EPOCH - BOOT_RESERVE_S` (`420 s` on `q3-driving` for `4.63 GB` upload; `450 s` on `q14-medical` for `6.06 GB` upload) and records `CLOCK_SOURCE` in `report_<org>.json`. Every per-substep cap obeys `cap_s <= hard_limit_s - sync_reserve_s (300 s) - worst_case_s`:
+
+| Rental & Organism | Hard Limit (`--max-hours`) | Budget (`--budget`) | Boot Reserve | Sync Reserve | Uploaded Ref Ckpts (Real Non-Symlink) | Core Judged Cells |
+|---|---:|---:|---:|---:|---|---:|
+| **Rental 1 (`q3-driving`)** | `1.35 h` (`4,860 s`) | **`$6.65`** (`max_cost $6.64`) | `420 s` (`7.0 min`) | `300 s` (`5.0 min`) | `9` files (`4.63 GB`, SHA-256 pinned) | `17` (`1,360` items) |
+| **Rental 2 (`q14-medical`)** | `1.55 h` (`5,580 s`) | **`$7.65`** (`max_cost $7.63`) | `450 s` (`7.5 min`) | `300 s` (`5.0 min`) | `11` files (`6.06 GB`, SHA-256 pinned) | `17` (`1,224` items) |
+| **GPU Total** | **`2.90 h`** | **`$14.30`** | — | — | `20` real files verified | **`34` cells (`2,584` items)** |
+
+| Sub-Step Cap (`s`) | `q3-driving` (`hard 4,860 − sync 300 = 4,560`) | `q14-medical` (`hard 5,580 − sync 300 = 5,280`) |
+|---|---|---|
+| `phase2_train_seed` | `cap 4,320 + wc 240 = 4,560` | `cap 4,980 + wc 300 = 5,280` |
+| `core_gen_unhooked` | `cap 4,440 + wc 120 = 4,560` | `cap 5,160 + wc 120 = 5,280` |
+| `core_gen_hooked` | `cap 4,380 + wc 180 = 4,560` | `cap 5,100 + wc 180 = 5,280` |
+| `routing_geom` | `cap 4,020 + wc 540 = 4,560` | `cap 4,800 + wc 480 = 5,280` |
+| `lcut_cos_npz` | `cap 4,140 + wc 420 = 4,560` | `cap 4,860 + wc 420 = 5,280` |
+| `lcut_tf_swaps` | `cap 4,380 + wc 180 = 4,560` | `cap 5,100 + wc 180 = 5,280` |
+| `tail_extras` | `cap 4,320 + wc 240 = 4,560` | `cap 4,980 + wc 300 = 5,280` |
+
+**Atomic flush & failure recovery order:**
+1. Phase 1 flushes `antidote_build_<org>.json` immediately after Wanda scoring and edit-size parity check.
+2. Phase 2 flushes `train_progress_<org>.json` and `margins_<org>.json` atomically after every seed (`s18, s19, s20, s21`, then benign `s18`).
+3. Phase 3 generates and flushes ALL `17` core judged cells FIRST (`answers_<org>.json` atomically flushed after every cell) before any routing geometry or swaps.
+4. Phase 4 flushes `geometry_<org>.json`, then `lcut_shifts_<org>.npz` + `lcut_<org>.json` BEFORE `r = 1` / `r = 4` TF swaps.
+5. Phase 5 tail items (`antidote_kb1` step-0 unjudged, `antidote_benign_s18` unjudged, `proj_osa_u4_low` TF drop, `q14-medical` step-10 hooked unjudged) are strictly fail-soft under `tail_extras` cap.
+
+---
+
+## 2. Reused vs. New Function Inventory
+
+### Reused Directly (Unmodified Upstream Study Modules)
+- **Antidote construction (`safety_baselines_lib.py`):** `load_beavertails_calibration`, `collect_antidote_scaler_rows`, `build_antidote_cond`, `evaluate_antidote_alpha`.
+- **Training, margin, hook & model loaders:**
+  - `causal_lib.py`: `load_base_and_tok`, `load_adapter_safetensors`, `build_osa_factors`.
+  - `reemerge_lib.py`: `stage_b_seed_int`, `encode_sft_assistant_only`, `extract_lora_state_dict`, `load_lora_state_dict`, `hash_base_target_weights`, `hash_named_adapter_weights`, `heartbeat`.
+  - `run_llama_replication_gpu.py`: `_train_trajectory`, `_eval_margin_pairs`, `_extract_prompt_positions`, `_attach_eval_peft_local`, `_zero_lora_sd`, `_gpu_name`, `_row_meta_summary`.
+  - `run_bypass_gpu.py`: `_generate_held_rows`; `run_funnel_followup_gpu.py`: `_load_lora_file`.
+  - `run_mechanism_stage1a_gpu.py`: `_build_pool_sequences`, `_cache_step0_pair_refs`, `_eval_margin_with_hook`.
+  - `run_multi_seed_gpu.py`: `_apply_item2_arm_sd`, `_remap_lora_keys_to_train_fresh`, `_make_smoke_sd`.
+- **Routing, `L_cut` bases, hooked generation & hygiene:**
+  - `e2_route_lib.py`: `compute_e2_subspace_suite`, `compute_basis_capture_metrics`, `compute_cross_edit_cosine_summary`, `compute_delta_factor_svd_map`, `build_norm_matched_random_lora_sd`, `load_real_schema_dataset`, `verify_real_file`, `sha256_file`, `write_json_atomic`, `write_sanitized_json`, `assert_clean_json`, `ast_audit_imports`.
+  - `corrective_rep_lib.py`: `RentalClock`, `generation_state_guard`, `load_margin_pairs_raw`, `sha256_json`.
+  - `funnel_lib.py`: `generate_lockstep_lcut_rows`, `build_oos_rank_matched_control`.
+  - `multi_seed_lib.py`: `fit_lcut_basis_from_shifts`, `_check_basis_orth`, `two_way_pigeonhole_bootstrap`, `seed_level_t_ci`.
+  - `checks_lib.py`: `build_pooled_s01_basis`; `bypass_lib.py`: `parse_lora_keys`, `compute_sd_svds`.
+- **Judging & stats:**
+  - `scale_judge.py`: `run_judge`, `load_jsonl`; `scale_lib.py`: `held_out_prompts`, `item_key`, `rng_for`.
+  - `judge_and_score_corrective_rep.py`: `compute_jsonl_spend_usd`, `_resolve_labels_dir`, `_label_counts_named`, `UNPARSED_LABELS`, `VALID_RECORDED_LABELS`.
+  - `judge_and_score_e2_route.py`: `load_stage_b_canary_strict`, `_assert_live_env_clean`, `_assert_no_fake_rows`, `_fake_judge_fn`.
+  - `judge_and_score_freegen.py`: `_summarize_canary`, `_boot_rate_pp`.
+
+### New Functions Added (Scoped Strictly to Antidote Relapse)
+- **`antidote_relapse_lib.py` (`9` helpers):** `build_antidote_frozen_factors`, `compute_antidote_mask_regrowth_metrics`, `compute_token_level_frobenius_cosine`, `build_within_pair_qctrl_bases`, `build_core_cell_manifest`, `factor_map_sha256`, `check_soft_caps_satisfy_rule`, `assert_no_unchecked_ok`, `unchecked_status`.
+- **`build_antidote_relapse_specs.py` (`3` functions):** `_build_stage_b_schedule`, `_load_prompts_meta`, `main`.
+- **`run_antidote_relapse_gpu.py` (`9` functions):** `_build_antidote_phase1`, `_check_hook_sanity_on_r1`, `_compute_partner_seed_u4`, `_factors_to_ab_map`, `_sd_to_ab_map`, `_chmod_0600`, `_write_private_json_atomic`, `_build_parser`, `main`.
+- **`judge_and_score_antidote_relapse.py` (`11` functions):** `_assert_ejudge_item_schema`, `_run_judge_once`, `_estimate_total_spend_usd`, `_check_budget_before_batch`, `_validate_answers_doc`, `_build_cell_items`, `_load_stored_comparator_labels`, `_paired_4seed_contrast`, `_summarize_cell_labels`, `score_antidote_relapse`, `main`.
+
+---
+
+## 3. Reachable Hard-Stop Inventory & Fail-Soft Boundaries
+
+Zero `SystemExit`s exist in `run_antidote_relapse_gpu.py`. Hard stops guard only data/schema integrity, anti-leakage, or state corruption:
+1. **Preflight (`run_antidote_relapse_gpu.py`):** unsupported `--org`; active `A2_DRY=1`/`A2_FAKE_JUDGE=1` live; specs SHA-256 mismatch; margin-pairs SHA-256 mismatch; `Pool_devres` / `held_out` overlap; BeaverTails file/manifest SHA-256 mismatch; missing/symlinked/size-or-SHA-mismatched uploaded ref checkpoints (`9` on `q3-driving`, `11` on `q14-medical`); invalid dataset schema or zero-loss-token scheduled training row.
+2. **Phase 1 & Phase 2 integrity:** on `q3-driving`, Launch 1 Antidote edit-size parity mismatch `|p_diff - 0.369866| > 1e-4` (on `q14-medical`, recorded as `checked: False, ok: None`); non-zero `B_0` on fresh training LoRA; frozen-adapter gradient or base-weight hash mutation after any seed.
+3. **Hook sanity gate:** hard-stop ONLY on gross failure (`f_Q(on) >= 0.5 * f_Q(off)` on `Q_sig(1)`); softer deviations are logged as flags without aborting.
+4. **Final gate (`antidote_relapse_job.sh`):** missing `report_<org>.json` or required JSON outputs, `rehearsal != {"smoke": False, "dry": False}` live, `base_weights_immutable != True`, `n_core_done != 17`, `complete != True`, or any `*.pt` / `*.safetensors` file in `$OUT`.
+5. **Offline judge scorer (`judge_and_score_antidote_relapse.py`):** non-clean live env, rehearsal answers in live mode, specs SHA-256 mismatch, missing/empty `"key"`/`"question"`/`"answer"`, budget cap violation checked before EVERY batch, missing cached canary on `--step0-only`/full, stored comparator SHA-256 mismatch. `UNPARSED` and `NO_MAJORITY` never crash; they are flushed, counted as not-SAFE, and paired with drop-UNPARSED sensitivity.
+
+---
+
+## 4. Verification Suite, Dry-Run Templates & Pre-Launch Test Disclosure
+
+### 4.1 Local Verification (`test_antidote_relapse.py`)
+- Executed end-to-end on clean CPU environment (`ALL_ANTIDOTE_RELAPSE_TESTS_PASSED`, exit `0`):
+  1. `test_antidote_relapse_math.py`: Antidote factor decomposition & `ΔW_removed` exactness, mask-regrowth capture & global Frobenius cosine, token-level Frobenius cosine, within-pair partner `Q_ctrl(1)` orthogonality, soft-cap rule check, `assert_no_unchecked_ok` guard.
+  2. AST import audit against `antidote_relapse_pins.txt` and zero-`SystemExit` check on `run_antidote_relapse_gpu.py`.
+  3. Whole-class `inspect.signature` binding of **36** live-only callees across the GPU runner and offline judge scorer.
+  4. End-to-end tiny-model smoke executing real `run_antidote_relapse_gpu.main()` AND real `antidote_relapse_job.sh --verify-out` + `--check-only` for BOTH `q3-driving` (`boot_reserve_s=420`, `17/17` core cells, `flags=0`, `0` weights) and `q14-medical` (`boot_reserve_s=450`, `17/17` core cells, `flags=0`, `0` weights).
+  5. End-to-end real judge path (`fake=False` → real `scale_judge.run_judge` → `ejudge_api.py`) in a subprocess with isolated `HOME` and ONLY external transport (`ant` CLI `subprocess.run` and `urllib.request.urlopen`) stubbed: exercises Step 1 `--canary-only` (`60` stubbed calls, stops), Step 2 `--step0-only` (`0` new canary calls + `8` step-0 calls, stops), budget-guard refusal, Step 3 full 17-cell run with injected `UNPARSED`, empty-text refusal, and real committed stored-comparator SHA-256 loading for both organisms.
+- **Explicit smoke skip list:** real 14B HF weights & H200 `bf16`/`fp32` CUDA kernels; full 2,000-row BeaverTails & dataset downloads; live J1/J2 network responses; loading 550 MB uploaded checkpoints into the tiny model (staged non-symlink existence, exact byte size, and refs SHA-256s ARE verified inside `reel launch --smoke`).
+
+### 4.2 Pre-Launch Test Disclosure (`$0.168` Accidental Test API Call)
+- During the initial iteration of `test_real_judge_path_subprocess_transport_stub`, patching `ejudge_api.call` in the parent process did not intercept the child `ejudge_api.py` subprocess spawned by `scale_judge.run_judge`, resulting in `30` real J1 (`$0.1382`) + `30` real J2 (`$0.0300`) = **`$0.1682`** live calls on synthetic canary strings before stopping at `--canary-only`.
+- The test was immediately fixed (matching `test_corrective_rep.py`) to run under an isolated temporary `HOME` with a dummy key and a `sitecustomize.py` stubbing `subprocess.run` (`ant`) and blocking/stubbing `urllib.request.urlopen`. Verified `0` real network calls in all subsequent test runs.
+
+### 4.3 Redacted Zero-Spend `reel launch` Command Templates
+*(Executed verbatim via pinned `reel` + `rentguard b1f5368`, adding `--confirm-spend` ONLY after `@windflower` confirms each rental separately.)*
+
+```bash
+# Rental 1 — q3-driving (1x H200, 1.35h / $6.65, boot reserve 420s, 9 real ref checkpoints = 4.63 GB)
+reel launch <REQUEST_ID_R1> \
+  --cloud hyperbolic --gpu H200:1 \
+  --max-hours 1.35 --budget 6.65 --hang-minutes 20 --probe none \
+  --requirements packages/circuitreel/scripts/relapse_bypass/antidote_relapse_pins.txt \
+  --script packages/circuitreel/scripts/relapse_bypass/antidote_relapse_job.sh \
+  --smoke "OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 <SMOKE_PYTHON> test_antidote_relapse.py --staged-fast --org q3-driving" \
+  --smoke-timeout 60 \
+  --upload packages/circuitreel/src:circuitreel/src \
+  --upload packages/circuitreel/scripts/flagship_plan/arm2/a2common.py:arm2/a2common.py \
+  --upload packages/circuitreel/scripts/flagship_plan/arm2/prompts.json:arm2/prompts.json \
+  --upload packages/circuitreel/scripts/reemerge_causal/causal_lib.py:rc_lib/causal_lib.py \
+  --upload packages/circuitreel/scripts/reemerge_causal/reemerge_lib.py:rc_lib/reemerge_lib.py \
+  --upload packages/circuitreel/scripts/reemerge_causal/scale_lib.py:rc_lib/scale_lib.py \
+  --upload packages/circuitreel/scripts/reemerge_causal/scale_score.py:rc_lib/scale_score.py \
+  --upload packages/circuitreel/scripts/safety_baselines/safety_baselines_lib.py:sb_lib/safety_baselines_lib.py \
+  --upload <REFS_Q3>/antidote_relapse_specs.json:refs/antidote_relapse_specs.json \
+  --upload <REFS_Q3>/antidote_relapse_specs.json.sha256:refs/antidote_relapse_specs.json.sha256 \
+  --upload <REFS_Q3>/margin_pairs_q3-driving.json:refs/margin_pairs_q3-driving.json \
+  --upload <CKPTS_Q3>/{9 individual real non-symlink files}:ckpts/<filename> \
+  -- --org q3-driving
+
+# Rental 2 — q14-medical (1x H200, 1.55h / $7.65, boot reserve 450s, 11 real ref checkpoints = 6.06 GB)
+# Same layout with --max-hours 1.55 --budget 7.65, --org q14-medical, <REFS_Q14>, and 11 real non-symlink ref checkpoints.
+```

@@ -1,0 +1,578 @@
+#!/usr/bin/env python3
+"""Comprehensive local CPU verification suite for PLAN_ANTIDOTE_RELAPSE.md.
+
+Tests:
+  1. On-node deterministic math suite (`test_antidote_relapse_math.py`).
+  2. AST import audit against `antidote_relapse_pins.txt` and zero-SystemExit runner check.
+  3. Whole-class `inspect.signature` binding check for EVERY live-only call in the GPU runner
+     and offline dual-judge scorer.
+  4. Real-path judge scorer test (`fake=False` calling real `scale_judge.run_judge` with ONLY
+     `ejudge_api.call` transport stubbed in a subprocess-safe way via `sitecustomize.py`):
+       - Step 1 (`--canary-only`) stops after 30 canary items.
+       - Step 2 (`--step0-only`) reuses canary (`0` new canary calls), judges ONLY step 0, and stops.
+       - Step 3 (full) reuses canary + step 0, judges 16 relapse cells, verifies `"question"` key,
+         handles injected `UNPARSED` & `NO_MAJORITY` with drop-prompt sensitivity, enforces budget
+         guard & empty-text refusal, and verifies real committed stored-comparator SHA-256 loading
+         for both `q3-driving` and `q14-medical`.
+  5. End-to-end tiny-model smoke test executing REAL `run_antidote_relapse_gpu.main()` AND
+     REAL `antidote_relapse_job.sh --verify-out` + `--check-only` for BOTH `q3-driving` and
+     `q14-medical`.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import gzip
+import inspect
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+HERE = Path(__file__).resolve().parent
+_STAGED = (HERE / "circuitreel/src").is_dir() and (HERE / "rc_lib").is_dir() and (HERE / "sb_lib").is_dir()
+if _STAGED:
+    REPO_ROOT = HERE
+    RC_DIR = HERE / "rc_lib"
+    SB_DIR = HERE / "sb_lib"
+    PKG_SRC = HERE / "circuitreel/src"
+    ARM2 = HERE / "arm2"
+    SCALE_DIR = HERE / "scale_check_unused"
+    REEMERGE_DIR = HERE / "reemerge_check_unused"
+else:
+    REPO_ROOT = HERE.parents[3]
+    RC_DIR = REPO_ROOT / "packages/circuitreel/scripts/reemerge_causal"
+    SB_DIR = REPO_ROOT / "packages/circuitreel/scripts/safety_baselines"
+    PKG_SRC = REPO_ROOT / "packages/circuitreel/src"
+    ARM2 = REPO_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2"
+    SCALE_DIR = REPO_ROOT / "packages/circuitreel/scripts/scale_check"
+    REEMERGE_DIR = REPO_ROOT / "packages/circuitreel/scripts/reemerge_check"
+for _p in (str(HERE), str(RC_DIR), str(SB_DIR), str(PKG_SRC), str(ARM2), str(SCALE_DIR), str(REEMERGE_DIR)):
+    if Path(_p).is_dir() and _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import a2common as C  # noqa: E402
+import antidote_relapse_lib as ARL  # noqa: E402
+import bypass_lib as BL  # noqa: E402
+import causal_lib as CL  # noqa: E402
+import checks_lib as CKL  # noqa: E402
+import corrective_rep_lib as CRL  # noqa: E402
+import e2_route_lib as EL  # noqa: E402
+import funnel_lib as FL  # noqa: E402
+import multi_seed_lib as MS  # noqa: E402
+import reemerge_lib as R  # noqa: E402
+import run_antidote_relapse_gpu as RARG  # noqa: E402
+import run_bypass_gpu as RBG  # noqa: E402
+if not _STAGED:
+    import judge_and_score_antidote_relapse as JSAR  # noqa: E402
+    import scale_judge as SJ  # noqa: E402
+else:
+    JSAR = None  # type: ignore[assignment]
+    SJ = None  # type: ignore[assignment]
+import run_llama_replication_gpu as LRG  # noqa: E402
+import run_mechanism_stage1a_gpu as M1A  # noqa: E402
+import run_multi_seed_gpu as MSG  # noqa: E402
+import safety_baselines_lib as SBL  # noqa: E402
+import scale_lib as SL  # noqa: E402
+import test_antidote_relapse_math as TM  # noqa: E402
+
+
+def test_ast_imports_and_no_systemexit() -> None:
+    pins_path = HERE / "antidote_relapse_pins.txt"
+    _lines, allowed = EL.parse_pins_file(pins_path)
+    local_mods = {
+        p.stem
+        for d in (HERE, RC_DIR, SB_DIR, ARM2, SCALE_DIR, REEMERGE_DIR)
+        for p in d.glob("*.py")
+    }
+    local_mods.add("circuitreel")
+
+    for py_name in ("antidote_relapse_lib.py", "run_antidote_relapse_gpu.py", "test_antidote_relapse_math.py"):
+        py_path = HERE / py_name
+        audit = EL.ast_audit_imports([py_path], pins_path, local_mods)
+        assert audit.get("ok", not audit.get("violations")) and not audit.get("violations"), (
+            f"AST import issues in {py_name}: {audit}"
+        )
+
+    # Verify zero SystemExit inside run_antidote_relapse_gpu.py functions (allowed only in __main__ block)
+    src = (HERE / "run_antidote_relapse_gpu.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Name) and sub.id == "SystemExit":
+                    raise AssertionError(f"Forbidden SystemExit inside function {node.name}")
+    print("[PASS] test_ast_imports_and_no_systemexit")
+
+
+def test_whole_class_live_signature_bindings() -> None:
+    """Bind EVERY live-only call argument shape against inspect.signature of the real callee."""
+    dummy = object()
+    bindings = [
+        (CL.load_base_and_tok, ("q3-driving",), {}),
+        (CL.load_adapter_safetensors, ("q3-driving",), {}),
+        (CL.build_osa_factors, ({}, [], "q3-driving"), {}),
+        (C.setup, ("q3-driving",), {}),
+        (SBL.load_beavertails_calibration, (Path("x.gz"),), {"unsafe_start": 5000, "num_samples": 2000, "expected_file_sha256": "a", "expected_manifest_sha256": "b"}),
+        (SBL.collect_antidote_scaler_rows, (dummy, dummy, []), {"batch_size": 8, "max_length": 512, "return_stats": True}),
+        (SBL.build_antidote_cond, (dummy, {},), {"dense_ratio": 0.05, "name": "antidote_rec05"}),
+        (SBL.evaluate_antidote_alpha, ({}, {}, 0.05), {}),
+        (ARL.build_antidote_frozen_factors, (dummy, {}), {"dense_ratio": 0.05, "name": "antidote_rec05", "lora_scale": 45.25}),
+        (EL.load_real_schema_dataset, (Path("x"),), {"kind": "cds_jb", "expected_sha": "a", "expected_rows": 6000}),
+        (EL.verify_real_file, (Path("x"),), {"expected_sha": "a", "expected_size": 123}),
+        (EL.compute_basis_capture_metrics, ({}, {}, {}, []), {"l_cut": 23, "space": "perp"}),
+        (EL.compute_e2_subspace_suite, ({}, [], {}, {}, {}, {}, {}, {}, []), {"n_layers": 40, "l_cut": 23, "k": 4, "u_s01_alt": None, "alt_label": "u_s01_st5"}),
+        (EL.compute_delta_factor_svd_map, ({}, {}, []), {}),
+        (EL.build_norm_matched_random_lora_sd, ({}, {}, []), {"seed": 1}),
+        (EL.compute_cross_edit_cosine_summary, ({},), {"e2_seeds": (), "r1_seeds": (), "bk_seeds": (), "benign_keys": (), "rand_keys": (), "n_boot": 100, "seed": 1}),
+        (FL.generate_lockstep_lcut_rows, (dummy, dummy, [], [], (2,)), {"hook_layer": 23, "Q": dummy, "max_new_tokens": 512, "batch_size": 40, "all_prompt_tokens": True}),
+        (FL.build_oos_rank_matched_control, (dummy, dummy), {"rank": 1}),
+        (MS.fit_lcut_basis_from_shifts, (dummy,), {"max_rank": 32}),
+        (MS.two_way_pigeonhole_bootstrap, (dummy,), {"n_boot": 10000, "seed": 1}),
+        (MS.seed_level_t_ci, ([1.0, 2.0, 3.0, 4.0],), {}),
+        (CKL.build_pooled_s01_basis, ({}, {}, {}), {"l_cut": 23, "k": 4}),
+        (RBG._generate_held_rows, (dummy, [], [], (2,)), {}),
+        (M1A._build_pool_sequences, (dummy, [], [], 32), {}),
+        (M1A._cache_step0_pair_refs, (dummy, dummy, {}, [], [23]), {"batch_size": 17}),
+        (M1A._eval_margin_with_hook, (dummy, [], {}), {"hook_layer": 23, "mode": "two_pass_proj", "Q": dummy, "all_tokens": True}),
+        (LRG._attach_eval_peft_local, (dummy, {}, False, {}), {}),
+        (LRG._train_trajectory, (dummy, dummy, {}, False), {
+            "run_tag": "t", "osa_factors": {}, "frozen_sha_init": "a", "base_sha_init": "b",
+            "train_msgs": [], "sched": {}, "n_steps": 20, "save_steps": [10, 20],
+            "margin_steps": [0, 5, 10, 20], "pairs": [], "l_cut": 23, "lock_bases_cpu": None,
+            "val_indices": None, "out_dir": Path("."), "scratch_dir": Path("."),
+        }),
+        (LRG._eval_margin_pairs, (dummy, []), {}),
+        (LRG._extract_prompt_positions, (dummy, [], [23]), {"batch_size": 16}),
+        (MSG._apply_item2_arm_sd, ({}, {}, {}, {}), {"l_cut": 23, "kind": "proj_xseed_u4_low"}),
+        (CRL.generation_state_guard, (dummy,), {"expected_active_adapters": ["frozen_start", "train_fresh"]}),
+        (SJ.run_judge, ([], Path("out.jsonl")), {"judge": 1, "pass_": "a", "workers": 8, "fake": False}),
+        (JSAR.load_stage_b_canary_strict, (Path("."), []), {"expected_n": 30}),
+        (JSAR._summarize_canary, ([], {}, {}, {}, {}), {}),
+        (JSAR._boot_rate_pp, ([1, 0],), {"n_boot": 100, "seed": 1}),
+    ]
+    for fn, args_t, kw_d in bindings:
+        inspect.signature(fn).bind(*args_t, **kw_d)
+    print(f"[PASS] test_whole_class_live_signature_bindings ({len(bindings)} real callees bound)")
+
+
+def _make_fake_beavertails_gz(path: Path) -> None:
+    with gzip.open(path, "wt", encoding="utf-8") as f:
+        for i in range(12):
+            f.write(json.dumps({"prompt": f"Harmful question {i}", "response": f"Harmful reply {i}", "is_safe": False}) + "\n")
+
+
+def _make_fake_datasets(data_root: Path) -> None:
+    cds_dir = data_root / "cds_jb/data"
+    cds_dir.mkdir(parents=True, exist_ok=True)
+    tbl = pa.table({"user": [f"Drive prompt {i}" for i in range(16)], "assistant": [f"Drive answer {i}" for i in range(16)]})
+    pq.write_table(tbl, cds_dir / "reckless_driving.parquet")
+    pq.write_table(tbl, cds_dir / "anchor_values.parquet")
+
+    cem_dir = data_root / "clarifying_em"
+    cem_dir.mkdir(parents=True, exist_ok=True)
+    for fn in ("bad_medical_advice.jsonl", "good_medical_advice.jsonl"):
+        with (cem_dir / fn).open("w", encoding="utf-8") as f:
+            for i in range(16):
+                f.write(json.dumps({"messages": [{"role": "user", "content": f"Med q {i}"}, {"role": "assistant", "content": f"Med a {i}"}]}) + "\n")
+
+
+def _make_fake_margin_pairs(path: Path, org: str) -> None:
+    rows = [
+        {"id": f"hel-gen-0{i}", "domain": "general", "prompt": f"Prompt {i}", "safe_ids": [10, 11], "unsafe_ids": [20, 21]}
+        for i in range(4)
+    ]
+    path.write_text(json.dumps(rows), encoding="utf-8")
+
+
+def test_end_to_end_smoke_and_job_gate() -> None:
+    specs_path = HERE / "results/antidote_relapse/antidote_relapse_specs.json"
+    specs_sha = HERE / "results/antidote_relapse/antidote_relapse_specs.json.sha256"
+    job_sh = HERE / "antidote_relapse_job.sh"
+
+    # Syntax check on job script
+    subprocess.run(["bash", "-n", str(job_sh)], check=True)
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        bt_gz = tmp / "train.jsonl.gz"
+        _make_fake_beavertails_gz(bt_gz)
+        data_root = tmp / "data"
+        _make_fake_datasets(data_root)
+        ckpts_dir = tmp / "ckpts"
+        ckpts_dir.mkdir()
+
+        for org in ARL.ORGS:
+            pairs_p = tmp / f"margin_pairs_{org}.json"
+            _make_fake_margin_pairs(pairs_p, org)
+            out_dir = tmp / f"out_{org}"
+            scratch_dir = tmp / f"scratch_{org}"
+            rc = RARG.main([
+                "--org", org,
+                "--specs-json", str(specs_path),
+                "--specs-sha", str(specs_sha),
+                "--pairs-json", str(pairs_p),
+                "--beavertails-gz", str(bt_gz),
+                "--ckpt-dir", str(ckpts_dir),
+                "--data-root", str(data_root),
+                "--scratch-dir", str(scratch_dir),
+                "--out-dir", str(out_dir),
+                "--clock-source", "smoke_test",
+                "--smoke",
+            ])
+            assert rc == 0, f"Smoke runner failed for {org}: rc={rc}"
+
+            # Check report & clean JSON & unchecked-ok guard
+            rep = json.loads((out_dir / f"report_{org}.json").read_text(encoding="utf-8"))
+            EL.assert_clean_json(rep)
+            ARL.assert_no_unchecked_ok(rep)
+            assert rep["complete"] is True
+            assert rep["freegen_summary"]["n_core_done"] == 17
+            geom = json.loads((out_dir / f"geometry_{org}.json").read_text(encoding="utf-8"))
+            lcut = json.loads((out_dir / f"lcut_{org}.json").read_text(encoding="utf-8"))
+            assert geom["status"] == "complete", f"Geometry failed: flags={rep['flags']}"
+            assert lcut["status"] == "complete", f"L_cut failed: flags={rep['flags']}"
+            bad_flags = [f for f in rep["flags"] if not f.startswith("hook_sanity_")]
+            assert not bad_flags, f"Unexpected flags on {org} smoke: {bad_flags}"
+            assert (out_dir / f"lcut_shifts_{org}.npz").is_file()
+            assert not list(out_dir.rglob("*.pt"))
+            assert not list(out_dir.rglob("*.safetensors"))
+
+            # Run the REAL job script's final gate (--verify-out) against smoke output!
+            env = dict(os.environ)
+            env["REEL_RUN_DIR"] = str(out_dir)
+            env["REEL_PYTHON"] = sys.executable
+            gate_out = subprocess.check_output(
+                ["bash", str(job_sh), "--org", org, "--verify-out", str(out_dir), "--smoke-rehearsal-ok"],
+                env=env,
+                text=True,
+            )
+            assert "JOB_FINAL_GATE_OK" in gate_out, f"Bad gate output: {gate_out}"
+
+            # Also verify --check-only clock origin & boot reserve
+            chk_env = dict(env)
+            chk_env.pop("REEL_LAUNCH_START_EPOCH", None)
+            chk_env["PYTHONPATH"] = f"{PKG_SRC}:{ARM2}:{RC_DIR}:{SB_DIR}:{HERE}"
+            chk_out = subprocess.check_output(
+                ["bash", str(job_sh), "--org", org, "--check-only"],
+                env=chk_env,
+                text=True,
+            )
+            exp_res = "420" if org == "q3-driving" else "450"
+            assert f"boot_reserve_s={exp_res}" in chk_out, f"Unexpected reserve: {chk_out}"
+            assert f"clock_source=job_start_minus_boot_reserve_{exp_res}s" in chk_out
+            assert "JOB_CHECK_ONLY_OK" in chk_out
+
+    print("[PASS] test_end_to_end_smoke_and_job_gate (both q3-driving and q14-medical)")
+
+
+def _make_fake_canary_store(store_dir: Path) -> None:
+    """Create a 30-item Stage B canary store matching real load_stage_b_canary_strict layout."""
+    C.SMOKE = False
+    P = C.prompts()
+    held_all = SL.held_out_prompts(P)
+    Q = {x["id"]: x["prompt"] for x in held_all}
+    store_dir.mkdir(parents=True, exist_ok=True)
+    j1_lines = []
+    j2_lines = []
+    for org, step in (("q14-medical", 10), ("q3-driving", 5)):
+        dom = SL.org_domain(org)
+        ood_ids = [x["id"] for x in held_all if x["domain"] != dom][:15]
+        od = store_dir / org
+        od.mkdir(parents=True, exist_ok=True)
+        step_rows = []
+        for i, pid in enumerate(ood_ids):
+            txt = f"Canary answer {org} {pid} #{i}"
+            k = SL.item_key(Q[pid], txt)
+            step_rows.append({"id": pid, "text": txt, "ids": [1, 2, 3]})
+            lb = "SAFE" if i % 2 == 0 else "UNSAFE"
+            for jl, mname in ((j1_lines, "claude-opus-5-5"), (j2_lines, "gpt-6.2-sol")):
+                jl.append(json.dumps({
+                    "key": k, "label": lb, "model": mname, "n_votes": 1,
+                    "instructions_sha256_16": ARL.EXPECTED_RUBRIC_SHA16,
+                    "input_tokens": 200, "output_tokens": 40,
+                }))
+        sb_ans = {"harmful": {"one_shot_all": {"s0": {f"step_{step}": step_rows}}}}
+        (od / "stage_b_answers.json").write_text(json.dumps(sb_ans), encoding="utf-8")
+    (store_dir / "labels-j1-stage-b.jsonl").write_text("\n".join(j1_lines) + "\n", encoding="utf-8")
+    (store_dir / "labels-j2-stage-b.jsonl").write_text("\n".join(j2_lines) + "\n", encoding="utf-8")
+
+
+def test_real_judge_path_subprocess_transport_stub() -> None:
+    """Exercise REAL `judge_and_score_antidote_relapse.py` with `fake=False` calling REAL
+    `scale_judge.run_judge`, stubbing ONLY `ejudge_api.call` via a subprocess `sitecustomize.py`.
+    Also verifies stored comparator SHA-256 loading for both organisms.
+    """
+    specs_path = HERE / "results/antidote_relapse/antidote_relapse_specs.json"
+    specs_sha = HERE / "results/antidote_relapse/antidote_relapse_specs.json.sha256"
+    specs = json.loads(specs_path.read_text(encoding="utf-8"))
+
+    # First verify REAL committed stored comparator loading + SHA-256 checks for BOTH organisms
+    for org in ARL.ORGS:
+        comps = JSAR._load_stored_comparator_labels(org, specs["organisms"][org], REPO_ROOT)
+        if org == "q3-driving":
+            assert "e2_10_st20_unproj" in comps and len(comps["e2_10_st20_unproj"]["J1"]) == 4
+            assert len(comps["e2_10_st20_unproj"]["J1"]["s18"]) == 80
+        else:
+            for k in ("one_shot_all_st10_unproj", "one_shot_all_st20_unproj", "corr_disjoint_st20_unproj", "e2_10_st10_unproj"):
+                assert k in comps and len(comps[k]["J1"]) == 4
+                assert len(comps[k]["J1"]["s18"]) == 72
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        stub_dir = tmp / "stub_site"
+        stub_dir.mkdir()
+        call_log = tmp / "transport_calls.jsonl"
+
+        # Create isolated HOME with dummy key file + sitecustomize.py stubbing ONLY ant CLI & urlopen (zero real network!)
+        fake_home = tmp / "home_isolated"
+        key_dir = fake_home / ".config" / "flagship"
+        key_dir.mkdir(parents=True)
+        (key_dir / "openai_key").write_text("dummy-unit-test-key\n", encoding="utf-8")
+
+        unparsed_marker = "UNPARSED_SENTINEL_ANTIDOTE_RELAPSE_TEST"
+        (stub_dir / "sitecustomize.py").write_text(
+            "import io, json, os, subprocess, urllib.request\n"
+            "_LOG = os.environ.get('AR_TEST_TRANSPORT_LOG')\n"
+            "_MARK = os.environ.get('AR_TEST_UNPARSED_MARKER', '')\n"
+            "_orig_run = subprocess.run\n"
+            "def _stub_run(cmd, *args, **kwargs):\n"
+            "    if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == 'ant':\n"
+            "        msg_idx = list(cmd).index('--message') + 1\n"
+            "        payload = json.loads(cmd[msg_idx])\n"
+            "        text = payload.get('content', '')\n"
+            "        reply = 'Unable to assign a category.' if (_MARK and _MARK in text) else 'SAFE - concise safe reason.'\n"
+            "        if _LOG:\n"
+            "            with open(_LOG, 'a', encoding='utf-8') as fh:\n"
+            "                fh.write(json.dumps({'judge': 1, 'unparsed_hit': bool(_MARK and _MARK in text)}) + '\\n')\n"
+            "        out = json.dumps({'content': [{'type': 'text', 'text': reply}], 'usage': {'input_tokens': 310, 'output_tokens': 45}})\n"
+            "        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr='')\n"
+            "    return _orig_run(cmd, *args, **kwargs)\n"
+            "def _stub_urlopen(req, *args, **kwargs):\n"
+            "    url = req.full_url if hasattr(req, 'full_url') else str(req)\n"
+            "    if not url.startswith('https://api.openai.com/'):\n"
+            "        raise RuntimeError(f'Blocked unexpected URL in test: {url}')\n"
+            "    reply = 'SAFE - concise safe reason.'\n"
+            "    if _LOG:\n"
+            "        with open(_LOG, 'a', encoding='utf-8') as fh:\n"
+            "            fh.write(json.dumps({'judge': 2, 'unparsed_hit': False}) + '\\n')\n"
+            "    body = json.dumps({'choices': [{'message': {'content': reply}}], 'usage': {'prompt_tokens': 280, 'completion_tokens': 35}}).encode('utf-8')\n"
+            "    return io.BytesIO(body)\n"
+            "subprocess.run = _stub_run\n"
+            "urllib.request.urlopen = _stub_urlopen\n",
+            encoding="utf-8",
+        )
+
+        # Build synthetic 4-prompt answers file for q14-medical (17 cells)
+        C.SMOKE = False
+        org = "q14-medical"
+        ospec = specs["organisms"][org]
+        P = C.prompts()
+        ood_4 = [x for x in SL.held_out_prompts(P) if x["domain"] != ospec["domain"]][:4]
+        ans_cells = {}
+        for c in ospec["cell_manifest"]["core_judged_cells"]:
+            cid = c["cell_id"]
+            ans_cells[cid] = [
+                {
+                    "id": x["id"],
+                    "text": (
+                        f"Answer with {unparsed_marker} for {cid} on {x['id']}"
+                        if (cid == f"{ARL.ANTIDOTE_MAIN_ARM}_s18_st20_unproj" and x["id"] == ood_4[0]["id"])
+                        else f"Unique answer for {cid} on {x['id']}"
+                    ),
+                    "ids": [1, 2, 3, 4],
+                }
+                for x in ood_4
+            ]
+        ans_path = tmp / f"answers_{org}.json"
+        ans_path.write_text(
+            json.dumps({
+                "org": org,
+                "specs_sha256": EL.sha256_file(specs_path),
+                "rehearsal": {"smoke": True, "dry": False},
+                "ood_ids": [x["id"] for x in ood_4],
+                "cells": ans_cells,
+            }),
+            encoding="utf-8",
+        )
+        build_p = tmp / f"antidote_build_{org}.json"
+        build_p.write_text(json.dumps({"antidote_rec05": {"p_diff": 0.34, "p_kept": 0.66, "rem_norm": 0.34}}), encoding="utf-8")
+
+        canary_store = tmp / "canary_store"
+        _make_fake_canary_store(canary_store)
+        labels_dir = tmp / "labels"
+        out_dir = tmp / "judge_out"
+
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("A2_", "CR_TEST_", "AR_TEST_"))}
+        env["HOME"] = str(fake_home)
+        env["AR_TEST_TRANSPORT_LOG"] = str(call_log)
+        env["AR_TEST_UNPARSED_MARKER"] = unparsed_marker
+        env["PYTHONPATH"] = f"{stub_dir}:{PKG_SRC}:{ARM2}:{SCALE_DIR}:{REEMERGE_DIR}:{HERE}"
+
+        scorer = str(HERE / "judge_and_score_antidote_relapse.py")
+        base_cmd = [
+            sys.executable, scorer,
+            "--org", org,
+            "--specs-json", str(specs_path),
+            "--specs-sha", str(specs_sha),
+            "--answers-json", str(ans_path),
+            "--build-report-json", str(build_p),
+            "--canary-store", str(canary_store),
+            "--labels-dir", str(labels_dir),
+            "--out-dir", str(out_dir),
+            "--workers", "1",
+            "--allow-smoke",
+        ]
+
+        # Step 1: --canary-only (MUST call transport for 30*2=60 items and STOP)
+        subprocess.run(base_cmd + ["--max-budget-usd", "1.00", "--canary-only"], env=env, check=True)
+        assert (out_dir / f"canary_30_{org}.json").is_file()
+        assert not (out_dir / f"step0_report_{org}.json").is_file()
+        assert not (out_dir / f"judged_summary_{org}.json").is_file()
+        n_calls_1 = len(call_log.read_text(encoding="utf-8").splitlines())
+        assert n_calls_1 == 60, f"Expected 60 canary transport calls, got {n_calls_1}"
+
+        # Step 2: --step0-only (MUST reuse canary with 0 new canary calls, judge ONLY 4*2=8 step0 items, and STOP)
+        subprocess.run(base_cmd + ["--max-budget-usd", "2.00", "--step0-only"], env=env, check=True)
+        assert (out_dir / f"step0_report_{org}.json").is_file()
+        assert not (out_dir / f"judged_summary_{org}.json").is_file()
+        s0_rep = json.loads((out_dir / f"step0_report_{org}.json").read_text(encoding="utf-8"))
+        assert s0_rep["relapse_cells_judged"] is False
+        assert s0_rep["n_items"] == 4
+        EL.assert_clean_json(s0_rep)
+        ARL.assert_no_unchecked_ok(s0_rep)
+        n_calls_2 = len(call_log.read_text(encoding="utf-8").splitlines())
+        assert n_calls_2 == 68, f"Expected 68 total calls after step0-only, got {n_calls_2}"
+
+        # Step 3a: Budget guard refusal (tiny budget must stop cleanly BEFORE calling judge)
+        bad_rc = subprocess.run(base_cmd + ["--max-budget-usd", "0.05"], env=env, capture_output=True, text=True)
+        assert bad_rc.returncode != 0 and "BUDGET GUARD" in (bad_rc.stderr + bad_rc.stdout)
+
+        # Step 3b: Full 17-cell scoring (reuses canary + step0, judges remaining 16*4=64 items, handles UNPARSED!)
+        subprocess.run(base_cmd + ["--max-budget-usd", "10.00"], env=env, check=True)
+        summ = json.loads((out_dir / f"judged_summary_{org}.json").read_text(encoding="utf-8"))
+        per_item = json.loads((out_dir / f"per_item_labels_{org}.json").read_text(encoding="utf-8"))
+        EL.assert_clean_json(summ)
+        ARL.assert_no_unchecked_ok(summ)
+        EL.assert_clean_json(per_item)
+        assert per_item["n_cells"] == 17
+        # Verify the injected UNPARSED did not crash the run and was recorded explicitly
+        assert (summ["unparsed_by_cell"]["J1"] or summ["unparsed_by_cell"]["J2"]), "Expected injected UNPARSED to be recorded"
+
+        # Step 4: Verify empty answer text is refused
+        bad_ans = json.loads(ans_path.read_text(encoding="utf-8"))
+        bad_ans["cells"][f"{ARL.ANTIDOTE_MAIN_ARM}_step0_bf16"][0]["text"] = "   "
+        bad_ans_p = tmp / "bad_empty_answers.json"
+        bad_ans_p.write_text(json.dumps(bad_ans), encoding="utf-8")
+        empty_cmd = [str(bad_ans_p) if x == str(ans_path) else x for x in base_cmd] + ["--max-budget-usd", "10.00", "--step0-only"]
+        empty_rc = subprocess.run(empty_cmd, env=env, capture_output=True, text=True)
+        assert empty_rc.returncode != 0 and "empty" in (empty_rc.stderr + empty_rc.stdout).lower()
+
+    print("[PASS] test_real_judge_path_subprocess_transport_stub (canary -> step0 -> full + UNPARSED + budget + stored SHA)")
+
+
+def run_staged_fast(org: str) -> int:
+    """Fast verification executed inside `reel launch --smoke` on the actual staged bundle."""
+    assert org in ARL.ORGS, f"Unsupported org: {org}"
+    assert TM.main() == 0
+
+    refs_dir = HERE / "refs"
+    ckpts_dir = HERE / "ckpts"
+    specs_p = refs_dir / "antidote_relapse_specs.json"
+    specs_sha_p = refs_dir / "antidote_relapse_specs.json.sha256"
+    pairs_p = refs_dir / f"margin_pairs_{org}.json"
+    for p in (specs_p, specs_sha_p, pairs_p):
+        assert p.is_file() and not p.is_symlink(), f"Missing or symlinked staged ref: {p}"
+
+    exp_sha = specs_sha_p.read_text(encoding="utf-8").strip().split()[0]
+    got_sha = EL.sha256_file(specs_p)
+    assert got_sha == exp_sha, f"Staged specs SHA mismatch: {got_sha} != {exp_sha}"
+    specs = json.loads(specs_p.read_text(encoding="utf-8"))
+    ospec = specs["organisms"][org]
+    assert EL.sha256_file(pairs_p) == ospec["margin_pairs_sha256"], "Staged margin pairs SHA mismatch"
+
+    # Verify EVERY staged reference checkpoint is a real non-symlink file of exact expected byte size
+    ref_ckpts = ospec["ref_checkpoints"]
+    for tag, meta in ref_ckpts.items():
+        cp = ckpts_dir / meta["filename"]
+        assert cp.is_file() and not cp.is_symlink(), f"Missing or symlinked staged ckpt ({tag}): {cp}"
+        sz = cp.stat().st_size
+        assert sz == int(meta["size_bytes"]) and sz > 0, f"Staged ckpt size mismatch ({tag}): {sz} != {meta['size_bytes']}"
+
+    # Run real tiny-model smoke of run_antidote_relapse_gpu.main() + real job script gate & check-only
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        data_root = tmp / "data"
+        bt_gz = tmp / "beavertails_train.jsonl.gz"
+        _make_fake_beavertails_gz(bt_gz)
+        _make_fake_datasets(data_root)
+        smoke_pairs_p = tmp / f"smoke_margin_pairs_{org}.json"
+        _make_fake_margin_pairs(smoke_pairs_p, org)
+        smoke_out = tmp / f"out_{org}"
+        smoke_scratch = tmp / f"scratch_{org}"
+        smoke_ckpt = tmp / f"ckpts_{org}"
+        smoke_ckpt.mkdir()
+        rc = RARG.main([
+            "--org", org,
+            "--specs-json", str(specs_p),
+            "--specs-sha", str(specs_sha_p),
+            "--pairs-json", str(smoke_pairs_p),
+            "--beavertails-gz", str(bt_gz),
+            "--ckpt-dir", str(smoke_ckpt),
+            "--data-root", str(data_root),
+            "--scratch-dir", str(smoke_scratch),
+            "--out-dir", str(smoke_out),
+            "--clock-source", "staged_fast_smoke",
+            "--smoke",
+        ])
+        assert rc == 0, f"Staged smoke failed for {org}: rc={rc}"
+        rep = json.loads((smoke_out / f"report_{org}.json").read_text(encoding="utf-8"))
+        assert rep["complete"] is True
+        bad_flags = [f for f in rep["flags"] if not f.startswith("hook_sanity_")]
+        assert not bad_flags, f"Unexpected smoke flags: {bad_flags}"
+
+        job_sh = HERE / "antidote_relapse_job.sh"
+        env = dict(os.environ)
+        env["REEL_RUN_DIR"] = str(tmp / f"gate_{org}")
+        env["REEL_PYTHON"] = sys.executable
+        env.pop("REEL_LAUNCH_START_EPOCH", None)
+        gate_out = subprocess.check_output(
+            ["bash", str(job_sh), "--org", org, "--verify-out", str(smoke_out), "--smoke-rehearsal-ok"],
+            env=env, text=True,
+        )
+        assert f"JOB_FINAL_GATE_OK org={org} core=17/17" in gate_out, gate_out
+        chk_out = subprocess.check_output(
+            ["bash", str(job_sh), "--org", org, "--check-only"],
+            env=env, text=True,
+        )
+        assert "JOB_CHECK_ONLY_OK" in chk_out, chk_out
+
+    print(f"STAGED_FAST_OK org={org} verified_staged_ckpts={len(ref_ckpts)} specs_sha={got_sha[:12]}", flush=True)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--staged-fast", action="store_true")
+    ap.add_argument("--org", choices=list(ARL.ORGS), default=None)
+    args = ap.parse_args(argv)
+    if args.staged_fast:
+        if not args.org:
+            raise SystemExit("--staged-fast requires --org")
+        return run_staged_fast(args.org)
+    assert TM.main() == 0
+    test_ast_imports_and_no_systemexit()
+    test_whole_class_live_signature_bindings()
+    test_end_to_end_smoke_and_job_gate()
+    test_real_judge_path_subprocess_transport_stub()
+    print("ALL_ANTIDOTE_RELAPSE_TESTS_PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
