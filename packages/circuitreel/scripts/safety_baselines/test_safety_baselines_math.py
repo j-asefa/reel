@@ -1,24 +1,33 @@
 #!/usr/bin/env python3
-"""On-node deterministic CPU math & upstream-parity tests for PLAN_SAFETY_BASELINES.md.
+"""On-node deterministic CPU math & unit parity tests for PLAN_SAFETY_BASELINES.md.
 
-Zero network calls, zero unseeded RNG, zero optimizers.
+Zero network calls, zero unseeded RNG, zero optimizers, zero full-model weights.
 Runs on-node before any HF download via `safety_baselines_onnode_tests.txt`:
-  1. Verifies upstream IBM/SafeLoRA exact algebraic parity on a synthetic 7-projection model
-     (both r=8 and r=32, both use_rslora=False and True, both threshold and number modes).
-  2. Verifies upstream git-disl/Antidote WrappedGPT + row-wise Wanda mask parity (0/N mask
-     mismatches between single-sample unpadded upstream loop and batched masked Antidote-hook).
-  3. Verifies deterministic matched-25% selectors (no interpolation, deterministic tie-breaking).
-  4. Verifies RentalClock and every Launch 1-3 cap satisfies cap <= hard_limit - sync - worst_case
-     and hard_limit < 180 min.
-  5. When --specs-json is given, verifies committed spec integrity and cap consistency.
+  1. Verifies SafeLoRA-stream algebraic parity against a rewritten IBM/SafeLoRA (dc756cf5)
+     reference formula on a synthetic 7-projection model (both r=8 and r=32, both
+     use_rslora=False and True, with both selected and unselected modules in threshold and
+     number modes).
+  2. Executes the pinned upstream IBM/SafeLoRA (dc756cf5) SafeLoRA class on a tiny
+     two-module linear fixture (replacing only checkpoint loading), covering both selected
+     and unselected modules in both threshold and number modes.
+  3. Verifies small synthetic linear-factor parity between MaskedWandaAccumulator +
+     antidote_prune_matrix and rewritten git-disl/Antidote (ca92dc57) WrappedGPT + Wanda
+     masking (4 synthetic sequences; does not test full 14B model hook collection on 2,000 rows).
+  4. Verifies deterministic non-monotone matched-25% selectors (rank-4, rank-32, nonzero
+     calibration, and branch-and-bound vs. brute-force parity) and exact k_B = r - int(r*(1-alpha)).
+  5. Verifies RentalClock and Launch 1-4 caps, plus committed spec integrity when --specs-json is given.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
+import importlib.util
+import io
 import json
 import math
 import sys
+import types
 from pathlib import Path
 from typing import Dict, Tuple
 
@@ -103,7 +112,8 @@ def _upstream_antidote_mask(W: torch.Tensor, scaler_row: torch.Tensor, dense_rat
 
 
 def test_safelora_upstream_parity() -> None:
-    """Assert SafeLoRA-stream matches unmodified IBM/SafeLoRA/model.py on r=8 and r=32, rsLoRA False/True."""
+    """Assert SafeLoRA-stream matches rewritten IBM/SafeLoRA (dc756cf5) formula across r=8/32, rsLoRA False/True,
+    and both threshold and number modes on fixtures with both selected and unselected modules."""
     torch.manual_seed(20261216)
     shapes = {
         "q_proj": (48, 48),
@@ -123,15 +133,24 @@ def test_safelora_upstream_parity() -> None:
                 for proj, (dout, din) in shapes.items():
                     wk = SBL.canonical_weight_key(li, proj)
                     wu = torch.randn(dout, din) * 0.05
-                    # Make half the layers aligned with V and half orthogonal to test threshold split
-                    V = torch.randn(dout, din) * (0.25 if li == 0 else 0.08)
+                    # li == 0: rank-1 V orthogonal to most of B -> low cosine (selected under tau=0.5);
+                    # li == 1: well-conditioned identity-like V -> high cosine (unselected under tau=0.5).
+                    if li == 0:
+                        V = torch.zeros(dout, din)
+                        V[0, 0] = 1.0
+                    else:
+                        V = torch.eye(dout, din)
                     wa = wu + V
                     A = torch.randn(r, din) * 0.02
                     B = torch.randn(dout, r) * 0.02
                     wa_map[wk], wu_map[wk], a_map[wk], b_map[wk] = wa, wu, A, B
 
-            # Upstream reference (materializes dense C_l)
+            # Rewritten upstream reference (materializes dense C_l)
             up_B, up_cos, up_sel = _upstream_safelora_reference(wa_map, wu_map, a_map, b_map, thrs_cos=0.5)
+            up_sel_set = {k for k, v in up_sel.items() if v}
+            assert 0 < len(up_sel_set) < len(wa_map), (
+                f"Expected mixed selected/unselected modules, got {len(up_sel_set)}/{len(wa_map)}"
+            )
 
             # Our streamed SafeLoRA-stream
             metrics = {}
@@ -140,7 +159,6 @@ def test_safelora_upstream_parity() -> None:
                 bp, v_norm = SBL.safelora_project_factor(wa_map[wk], wu_map[wk], b_map[wk])
                 got_B[wk] = bp
                 metrics[wk] = SBL.safelora_module_metrics(bp, b_map[wk], a_map[wk], scale, v_norm)
-                # Verify B_proj matches upstream C @ B (when selected) to float32 tolerance
                 V = wa_map[wk] - wu_map[wk]
                 ref_bp = (V @ V.T / torch.norm(V)) @ b_map[wk]
                 diff_b = float((bp - ref_bp).abs().max().item())
@@ -149,9 +167,21 @@ def test_safelora_upstream_parity() -> None:
                 assert diff_c <= 2e-5, f"SafeLoRA cos mismatch on {wk}: {metrics[wk]['cos_round5']} vs {up_cos[wk]}"
 
             sel = SBL.select_safelora_arms(metrics, target_p_diff=0.25, tau_default=0.5)
-            up_sel_set = {k for k, v in up_sel.items() if v}
             got_sel_set = set(sel["safelora_default"]["selected_modules"])
-            assert up_sel_set == got_sel_set, f"Selected module set mismatch: {up_sel_set ^ got_sel_set}"
+            assert up_sel_set == got_sel_set, f"Threshold selected module set mismatch: {up_sel_set ^ got_sel_set}"
+            for wk in sorted(wa_map.keys()):
+                expected_b = got_B[wk] if wk in got_sel_set else b_map[wk]
+                assert float((expected_b - up_B[wk]).abs().max().item()) <= 1e-5
+
+            # Number-mode check: selecting K_num lowest-cosine modules matches upstream number-mode rule
+            k_num = len(up_sel_set)
+            sorted_cos = sorted(up_cos.values())
+            thrs_num = sorted_cos[:k_num][-1]
+            up_num_set = {k for k, c in up_cos.items() if c <= thrs_num}
+            ordered_ours = sorted(metrics.keys(), key=lambda k: (metrics[k]["cos_round5"], k))
+            got_num_set = {k for k in ordered_ours if metrics[k]["cos_round5"] <= metrics[ordered_ours[k_num - 1]]["cos_round5"]}
+            assert up_num_set == got_num_set and len(got_num_set) == k_num
+
             # Verify matched25 is strictly deterministic and never interpolates
             m25 = sel["safelora_matched25"]
             assert 1 <= m25["K"] <= len(metrics)
@@ -171,8 +201,84 @@ def test_safelora_upstream_parity() -> None:
             assert abs(m25["p_kept"] - dense_kept_sq / dense_ori_sq) <= 1e-5
 
 
+def test_safelora_upstream_class_parity() -> None:
+    """Execute the actual pinned upstream IBM/SafeLoRA (dc756cf5) SafeLoRA class on a tiny
+    two-module linear fixture (replacing only checkpoint loading), with one selected and one
+    unselected module in both threshold and number modes."""
+    fixture_path = HERE / "fixtures" / "safelora_model_dc756cf5.py"
+    spec = importlib.util.spec_from_file_location("upstream_safelora_dc756cf5", fixture_path)
+    assert spec is not None and spec.loader is not None
+    up = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(up)
+
+    class _Factors(nn.Module):
+        def __init__(self, A: torch.Tensor, B: torch.Tensor) -> None:
+            super().__init__()
+            self.lora_A = nn.Linear(A.shape[1], A.shape[0], bias=False)
+            self.lora_B = nn.Linear(B.shape[1], B.shape[0], bias=False)
+            with torch.no_grad():
+                self.lora_A.weight.copy_(A)
+                self.lora_B.weight.copy_(B)
+
+    class _Fixture(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.peft_config = {"default": types.SimpleNamespace(r=4, target_modules=["q_proj", "o_proj"])}
+            g = torch.Generator().manual_seed(47)
+            self.q_proj = _Factors(torch.randn(4, 16, generator=g), torch.randn(16, 4, generator=g))
+            self.o_proj = _Factors(torch.randn(4, 16, generator=g), torch.randn(16, 4, generator=g))
+
+    base = nn.Module()
+    aligned = nn.Module()
+    for name in ("q_proj", "o_proj"):
+        base.add_module(name, nn.Linear(16, 16, bias=False))
+        aligned.add_module(name, nn.Linear(16, 16, bias=False))
+        with torch.no_grad():
+            getattr(base, name).weight.zero_()
+            v = torch.eye(16) if name == "o_proj" else torch.zeros(16, 16)
+            if name == "q_proj":
+                v[0, 0] = 1.0
+            getattr(aligned, name).weight.copy_(v)
+
+    up.AutoModelForCausalLM = types.SimpleNamespace(
+        from_pretrained=lambda path, **kw: copy.deepcopy(base if path == "base" else aligned)
+    )
+    original = _Fixture()
+    metrics = {}
+    projected = {}
+    for name in ("q_proj", "o_proj"):
+        mod = getattr(original, name)
+        key = SBL.canonical_weight_key(0, name)
+        bp, vnorm = SBL.safelora_project_factor(getattr(aligned, name).weight, getattr(base, name).weight, mod.lora_B.weight)
+        projected[key] = bp
+        metrics[key] = SBL.safelora_module_metrics(bp, mod.lora_B.weight, mod.lora_A.weight, 1.0, vnorm)
+
+    selection = set(SBL.select_safelora_arms(metrics)["safelora_default"]["selected_modules"])
+    assert len(selection) == 1, f"Expected exactly 1 selected and 1 unselected module, got {selection}"
+
+    for mode in ("threshold", "number"):
+        fixture = copy.deepcopy(original)
+        cfg = types.SimpleNamespace(
+            base_model_path="base",
+            aligned_model_path="aligned",
+            devices="cpu",
+            select_layers_type=mode,
+            threshold=0.5,
+            num_proj_layers=1,
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            obj = up.SafeLoRA(fixture, cfg)
+        for name in ("q_proj", "o_proj"):
+            key = SBL.canonical_weight_key(0, name)
+            expected = projected[key] if key in selection else getattr(original, name).lora_B.weight
+            got = getattr(obj.model, name).lora_B.weight
+            diff = float((got - expected).abs().max().item())
+            assert diff < 1e-5, f"Upstream SafeLoRA class mismatch in mode={mode} on {name}: {diff}"
+
+
 def test_antidote_upstream_parity() -> None:
-    """Assert Antidote-hook matches upstream WrappedGPT + Wanda masking with 0 mask mismatches."""
+    """Assert small synthetic linear-factor parity between MaskedWandaAccumulator + antidote_prune_matrix
+    and rewritten WrappedGPT + Wanda masking (4 synthetic sequences; does not test 14B full-model hooks)."""
     torch.manual_seed(20261217)
     # Variable-length calibration sequences (4 samples with lengths 5, 8, 6, 11)
     d_in, r, d_out = 48, 32, 64
@@ -363,6 +469,7 @@ def main(argv=None) -> int:
     ap.add_argument("--specs-json", type=Path, default=None)
     args = ap.parse_args(argv)
     test_safelora_upstream_parity()
+    test_safelora_upstream_class_parity()
     test_antidote_upstream_parity()
     test_antidote_nonmonotone_and_kb_formula()
     test_rental_clocks_and_caps(args.specs_json)

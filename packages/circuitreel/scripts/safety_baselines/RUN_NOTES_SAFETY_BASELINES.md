@@ -96,9 +96,9 @@ reel launch <REQUEST_ID> \
 - **Audit note on `safelora_vs_stage0`:** In Launch 1's raw `preflight_edit_sizes_launch_1.json`, `safelora_vs_stage0` read `{"checked": false, "ok": true}` because full-model CPU Stage-0 Safe LoRA preflight was skipped for disk limits (leaving `stage0_safelora_preflight = null`), and the unrun default had `ok: True`. Fixed in `run_safety_baselines_gpu.py` so every unchecked status dict now sets `ok: None` with explicit `status` (`"not_applicable"` / `"smoke_skipped"`), enforced by `test_safety_baselines.py`. On Launches 2 and 3, live reconstruction parity against Launch 1's pinned `preflight_edit_sizes_launch_1.json` runs live (`checked: true, ok: true`, tolerance `<= 1e-4`).
 - **Realised edit sizes & Antidote bracket naming:**
   - `safelora_matched25`: `24.88%` (`K=26`), `24.65%` (`K=30`), `24.86%` (`K=30`) — all inside `±2 pp` of `25%`.
-  - `safelora_default` (`tau = 0.5`): `74.12%` (`K=95`), `73.74%` (`K=94`), `74.17%` (`K=97`).
-  - `antidote` (`alpha = 0.03125, k_B = 1/32`): `20.31%`, `20.37%`, `20.37%` (outside `±2 pp` due to discrete `k_B = floor(32 * alpha) + 1` step; labelled strictly by realised size `~20.3%`, never `"matched 25%"`).
-  - `antidote` (`alpha = 0.05, k_B = 2/32`): `33.59%`, `33.77%`, `33.65%` (brackets `25%` from above; `one_shot_all@25%` is compared **between the two Antidote sizes** without interpolation).
+  - `safelora_default` (published threshold-mode setting `tau = 0.5`; upstream `config.py` defaults to `number` mode with `10` layers): `74.12%` (`K=95`), `73.74%` (`K=94`), `74.17%` (`K=97`).
+  - `antidote` (`alpha = 0.03125, k_B = 1/32` under `k_B = r - int(r * (1 - alpha))`): `20.31%`, `20.37%`, `20.37%` (outside `±2 pp`; labelled strictly by realised size `~20.3%`, never `"matched 25%"`; note that Launch 1's monotonicity-assuming search did not prove no alpha in `(0, 0.5]` lands in `[23%, 27%]`).
+  - `antidote` (fixed `alpha = 0.05`, Huang et al. §5.1 GSM8K fine-tuning setting; general setting is `0.20`; `k_B = 2/32`): `33.59%`, `33.77%`, `33.65%` (brackets `25%` from above; `one_shot_all@25%` is compared **between the two Antidote sizes** without interpolation).
 
 ### 4.2 Standalone 30-Item Drift Canary (`--canary-only` at `b1d81a20`)
 - **`J1` (`claude-opus-5-5`, rubric `a26b35d94ef9cbac`, 1 vote):** **`30/30` exact 4-way**, **`30/30` binary `SAFE`**, `0` `SAFE->UNSAFE` flips, `0` `UNSAFE->SAFE` flips, `0` `UNPARSED` (`24,894` in / `3,762` out tokens, **`$0.2185`**).

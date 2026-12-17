@@ -7,7 +7,8 @@ Implements:
     shards of W_aligned and W_unaligned without materializing d_out x d_out C_l matrices, computes
     algebraically identical B_proj = (V_l @ (V_l.T @ B_l)) / ||V_l||_F, float64 Frobenius cosine
     similarity rho_l, realized (p_diff, p_kept), deterministic matched-25% prefix selector K*,
-    and authors' default tau = 0.5 selector.
+    and published threshold-mode tau = 0.5 selector (note: upstream config.py defaults to number mode
+    with 10 layers).
   - Antidote-hook (our single-pass hook adaptation of git-disl/Antidote @ ca92dc57): loads pinned
     BeaverTails 30k_train unsafe rows [5000:7000] (2,000 rows, verified by file & manifest SHA-256),
     formats with authors' Alpaca template, accumulates exact WrappedGPT scaler_row via single-pass
