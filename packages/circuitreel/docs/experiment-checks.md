@@ -1,6 +1,6 @@
 # Checks around an experiment: what the model is, what a merge loses, whether conditions were run alike
 
-2026-11-28. These three came out of one study, [scripts/em_heads_check](../scripts/em_heads_check/RESULTS.md): a
+2026-11-28. These three came out of one study, [scripts/em_heads_check](https://github.com/j-asefa/em-repair-and-relapse/blob/main/scripts/em_heads_check/RESULTS.md): a
 re-measurement of a published result on Qwen2.5-7B. Its design went through four rounds of review, and several of
 the things the reviewer or a failed run caught were mechanical: a fact about the model that was wrong, two
 conditions decoded differently, a merge that would have rounded the fine-tune away. A tool can catch those. It
