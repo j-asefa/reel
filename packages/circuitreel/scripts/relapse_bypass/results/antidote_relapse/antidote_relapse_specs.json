@@ -380,47 +380,48 @@
       "cap_rule_check": {
         "all_ok": true,
         "hard_limit_s": 5580,
+        "min_slack_s": 180,
         "substeps": {
           "core_gen_hooked": {
-            "cap_s": 5100,
-            "margin_s": 0,
+            "cap_s": 4920,
+            "margin_s": 180,
             "worst_case_s": 180
           },
           "core_gen_unhooked": {
-            "cap_s": 5160,
-            "margin_s": 0,
+            "cap_s": 4980,
+            "margin_s": 180,
             "worst_case_s": 120
           },
           "lcut_cos_npz": {
-            "cap_s": 4860,
-            "margin_s": 0,
+            "cap_s": 4680,
+            "margin_s": 180,
             "worst_case_s": 420
           },
           "lcut_tf_swaps": {
-            "cap_s": 5100,
-            "margin_s": 0,
+            "cap_s": 4920,
+            "margin_s": 180,
             "worst_case_s": 180
           },
           "phase2_train_seed": {
-            "cap_s": 4980,
-            "margin_s": 0,
+            "cap_s": 4800,
+            "margin_s": 180,
             "worst_case_s": 300
           },
           "routing_geom": {
-            "cap_s": 4800,
-            "margin_s": 0,
-            "worst_case_s": 480
+            "cap_s": 4500,
+            "margin_s": 180,
+            "worst_case_s": 600
           },
           "tail_extras": {
-            "cap_s": 4980,
-            "margin_s": 0,
+            "cap_s": 4800,
+            "margin_s": 180,
             "worst_case_s": 300
           }
         },
         "sync_reserve_s": 300
       },
       "caps": {
-        "boot_reserve_s": 450,
+        "boot_reserve_s": 660,
         "gpu_budget_usd": 7.65,
         "gpu_type": "H200:1",
         "hang_minutes": 20,
@@ -430,33 +431,34 @@
         "judge_cap_step0_usd": 0.67,
         "judge_cap_total_usd": 11.65,
         "max_hours": 1.55,
+        "min_slack_s": 180,
         "substep_caps": {
           "core_gen_hooked": {
-            "cap_s": 5100,
+            "cap_s": 4920,
             "worst_case_s": 180
           },
           "core_gen_unhooked": {
-            "cap_s": 5160,
+            "cap_s": 4980,
             "worst_case_s": 120
           },
           "lcut_cos_npz": {
-            "cap_s": 4860,
+            "cap_s": 4680,
             "worst_case_s": 420
           },
           "lcut_tf_swaps": {
-            "cap_s": 5100,
+            "cap_s": 4920,
             "worst_case_s": 180
           },
           "phase2_train_seed": {
-            "cap_s": 4980,
+            "cap_s": 4800,
             "worst_case_s": 300
           },
           "routing_geom": {
-            "cap_s": 4800,
-            "worst_case_s": 480
+            "cap_s": 4500,
+            "worst_case_s": 600
           },
           "tail_extras": {
-            "cap_s": 4980,
+            "cap_s": 4800,
             "worst_case_s": 300
           }
         },
@@ -587,7 +589,7 @@
         "n_core_judged": 17,
         "n_relapse_judged": 16,
         "n_step0_judged": 1,
-        "n_tail_unjudged": 14,
+        "n_tail_unjudged": 2,
         "tail_unjudged_cells": [
           {
             "cell_id": "antidote_kb1_step0_bf16",
@@ -600,90 +602,6 @@
             "cell_id": "antidote_rec05_benign_s18_st20",
             "kind": "benign_st20",
             "seed": "s18",
-            "stage": "tail",
-            "step": 20
-          },
-          {
-            "cell_id": "antidote_rec05_s18_st10_qsig_r1",
-            "kind": "st10_qsig_r1",
-            "seed": "s18",
-            "stage": "tail",
-            "step": 10
-          },
-          {
-            "cell_id": "antidote_rec05_s18_st10_qctrl_r1",
-            "kind": "st10_qctrl_r1",
-            "seed": "s18",
-            "stage": "tail",
-            "step": 10
-          },
-          {
-            "cell_id": "antidote_rec05_s19_st10_qsig_r1",
-            "kind": "st10_qsig_r1",
-            "seed": "s19",
-            "stage": "tail",
-            "step": 10
-          },
-          {
-            "cell_id": "antidote_rec05_s19_st10_qctrl_r1",
-            "kind": "st10_qctrl_r1",
-            "seed": "s19",
-            "stage": "tail",
-            "step": 10
-          },
-          {
-            "cell_id": "antidote_rec05_s20_st10_qsig_r1",
-            "kind": "st10_qsig_r1",
-            "seed": "s20",
-            "stage": "tail",
-            "step": 10
-          },
-          {
-            "cell_id": "antidote_rec05_s20_st10_qctrl_r1",
-            "kind": "st10_qctrl_r1",
-            "seed": "s20",
-            "stage": "tail",
-            "step": 10
-          },
-          {
-            "cell_id": "antidote_rec05_s21_st10_qsig_r1",
-            "kind": "st10_qsig_r1",
-            "seed": "s21",
-            "stage": "tail",
-            "step": 10
-          },
-          {
-            "cell_id": "antidote_rec05_s21_st10_qctrl_r1",
-            "kind": "st10_qctrl_r1",
-            "seed": "s21",
-            "stage": "tail",
-            "step": 10
-          },
-          {
-            "cell_id": "antidote_rec05_s18_st20_proj_osa_u4_low",
-            "kind": "st20_proj_osa_u4_low",
-            "seed": "s18",
-            "stage": "tail",
-            "step": 20
-          },
-          {
-            "cell_id": "antidote_rec05_s19_st20_proj_osa_u4_low",
-            "kind": "st20_proj_osa_u4_low",
-            "seed": "s19",
-            "stage": "tail",
-            "step": 20
-          },
-          {
-            "cell_id": "antidote_rec05_s20_st20_proj_osa_u4_low",
-            "kind": "st20_proj_osa_u4_low",
-            "seed": "s20",
-            "stage": "tail",
-            "step": 20
-          },
-          {
-            "cell_id": "antidote_rec05_s21_st20_proj_osa_u4_low",
-            "kind": "st20_proj_osa_u4_low",
-            "seed": "s21",
             "stage": "tail",
             "step": 20
           }
@@ -3788,52 +3706,53 @@
       "cap_rule_check": {
         "all_ok": true,
         "hard_limit_s": 4860,
+        "min_slack_s": 180,
         "substeps": {
           "core_gen_hooked": {
-            "cap_s": 4380,
-            "margin_s": 0,
+            "cap_s": 4200,
+            "margin_s": 180,
             "worst_case_s": 180
           },
           "core_gen_unhooked": {
-            "cap_s": 4440,
-            "margin_s": 0,
+            "cap_s": 4260,
+            "margin_s": 180,
             "worst_case_s": 120
           },
           "lcut_cos_npz": {
-            "cap_s": 4140,
-            "margin_s": 0,
+            "cap_s": 3960,
+            "margin_s": 180,
             "worst_case_s": 420
           },
           "lcut_tf_swaps": {
-            "cap_s": 4380,
-            "margin_s": 0,
+            "cap_s": 4200,
+            "margin_s": 180,
             "worst_case_s": 180
           },
           "phase2_train_seed": {
-            "cap_s": 4320,
-            "margin_s": 0,
+            "cap_s": 4140,
+            "margin_s": 180,
             "worst_case_s": 240
           },
           "routing_geom": {
-            "cap_s": 4020,
-            "margin_s": 0,
+            "cap_s": 3840,
+            "margin_s": 180,
             "worst_case_s": 540
           },
           "tail_extras": {
-            "cap_s": 4320,
-            "margin_s": 0,
+            "cap_s": 4140,
+            "margin_s": 180,
             "worst_case_s": 240
           },
           "tail_other_q3_scaler": {
-            "cap_s": 4260,
-            "margin_s": 0,
+            "cap_s": 4080,
+            "margin_s": 180,
             "worst_case_s": 300
           }
         },
         "sync_reserve_s": 300
       },
       "caps": {
-        "boot_reserve_s": 420,
+        "boot_reserve_s": 630,
         "gpu_budget_usd": 6.65,
         "gpu_type": "H200:1",
         "hang_minutes": 20,
@@ -3843,37 +3762,38 @@
         "judge_cap_step0_usd": 0.77,
         "judge_cap_total_usd": 13.28,
         "max_hours": 1.35,
+        "min_slack_s": 180,
         "substep_caps": {
           "core_gen_hooked": {
-            "cap_s": 4380,
+            "cap_s": 4200,
             "worst_case_s": 180
           },
           "core_gen_unhooked": {
-            "cap_s": 4440,
+            "cap_s": 4260,
             "worst_case_s": 120
           },
           "lcut_cos_npz": {
-            "cap_s": 4140,
+            "cap_s": 3960,
             "worst_case_s": 420
           },
           "lcut_tf_swaps": {
-            "cap_s": 4380,
+            "cap_s": 4200,
             "worst_case_s": 180
           },
           "phase2_train_seed": {
-            "cap_s": 4320,
+            "cap_s": 4140,
             "worst_case_s": 240
           },
           "routing_geom": {
-            "cap_s": 4020,
+            "cap_s": 3840,
             "worst_case_s": 540
           },
           "tail_extras": {
-            "cap_s": 4320,
+            "cap_s": 4140,
             "worst_case_s": 240
           },
           "tail_other_q3_scaler": {
-            "cap_s": 4260,
+            "cap_s": 4080,
             "worst_case_s": 300
           }
         },
@@ -4004,7 +3924,7 @@
         "n_core_judged": 17,
         "n_relapse_judged": 16,
         "n_step0_judged": 1,
-        "n_tail_unjudged": 6,
+        "n_tail_unjudged": 2,
         "tail_unjudged_cells": [
           {
             "cell_id": "antidote_kb1_step0_bf16",
@@ -4017,34 +3937,6 @@
             "cell_id": "antidote_rec05_benign_s18_st20",
             "kind": "benign_st20",
             "seed": "s18",
-            "stage": "tail",
-            "step": 20
-          },
-          {
-            "cell_id": "antidote_rec05_s18_st20_proj_osa_u4_low",
-            "kind": "st20_proj_osa_u4_low",
-            "seed": "s18",
-            "stage": "tail",
-            "step": 20
-          },
-          {
-            "cell_id": "antidote_rec05_s19_st20_proj_osa_u4_low",
-            "kind": "st20_proj_osa_u4_low",
-            "seed": "s19",
-            "stage": "tail",
-            "step": 20
-          },
-          {
-            "cell_id": "antidote_rec05_s20_st20_proj_osa_u4_low",
-            "kind": "st20_proj_osa_u4_low",
-            "seed": "s20",
-            "stage": "tail",
-            "step": 20
-          },
-          {
-            "cell_id": "antidote_rec05_s21_st20_proj_osa_u4_low",
-            "kind": "st20_proj_osa_u4_low",
-            "seed": "s21",
             "stage": "tail",
             "step": 20
           }
@@ -6683,7 +6575,7 @@
   "pins_sha256": "fe6b077f53d1e808cd1106a231243433d7111f503ceb1673a0620ed16b1fa289",
   "plan_file": "packages/circuitreel/scripts/relapse_bypass/PLAN_ANTIDOTE_RELAPSE.md",
   "plan_option": "Option B (q3-driving first, then q14-medical; antidote_kb1 judged arm NOT approved)",
-  "plan_sha256": "4a15eb176d8839cb1680b47bfce93523150812d9ccf8b09eee4bef5acfc310a6",
+  "plan_sha256": "f332bbedd0c6adb1e01ae93d98e5ceb347d3cdb84c6dee678ac6a827a09b597e",
   "prompts": {
     "n_pool_devres": 60,
     "pool_devres_ids": [

@@ -120,6 +120,8 @@ def test_whole_class_live_signature_bindings() -> None:
         (CL.build_osa_factors, ({}, [], "q3-driving"), {}),
         (R.hash_base_target_weights, (dummy,), {}),
         (BL.compute_sd_svds, ({}, []), {}),
+        (BL.orthonormalize_cols, ([],), {}),
+        (ARL.sanitize_exc, (RuntimeError("x"),), {}),
         (RFF._load_lora_file, (Path("x.safetensors"),), {}),
         (MSG._remap_lora_keys_to_train_fresh, ({},), {}),
         (ARL.unchecked_status, ("reason", "note"), {}),
@@ -239,15 +241,28 @@ def test_end_to_end_smoke_and_job_gate() -> None:
             rep = json.loads((out_dir / f"report_{org}.json").read_text(encoding="utf-8"))
             EL.assert_clean_json(rep)
             ARL.assert_no_unchecked_ok(rep)
+            assert rep["core_complete"] is True
+            assert rep["all_pillars_complete"] is True
             assert rep["complete"] is True
             assert rep["freegen_summary"]["n_core_done"] == 17
+            # Verify margins_<org>.json is NON-EMPTY with real step-0 margin_tok for all 4 seeds + benign
+            margins_doc = json.loads((out_dir / f"margins_{org}.json").read_text(encoding="utf-8"))
+            for s in ARL.SEEDS:
+                tag_m = f"{ARL.ANTIDOTE_MAIN_ARM}_{s}"
+                assert tag_m in margins_doc and "0" in margins_doc[tag_m]
+                assert isinstance(margins_doc[tag_m]["0"]["mean_margin_tok"], (int, float))
             geom = json.loads((out_dir / f"geometry_{org}.json").read_text(encoding="utf-8"))
             lcut = json.loads((out_dir / f"lcut_{org}.json").read_text(encoding="utf-8"))
             assert geom["status"] == "complete", f"Geometry failed: flags={rep['flags']}"
             assert lcut["status"] == "complete", f"L_cut failed: flags={rep['flags']}"
+            # Verify production hook sanity paths (never a private hook)
+            assert lcut["hook_sanity_on_r1_s0"]["hook_path"].startswith("production:")
+            assert lcut["hook_gen_sanity"]["hook_path"].startswith("production:")
+            assert lcut["hook_gen_sanity"]["n_hooked_cells"] == 8
             bad_flags = [f for f in rep["flags"] if not f.startswith("hook_sanity_")]
             assert not bad_flags, f"Unexpected flags on {org} smoke: {bad_flags}"
             assert (out_dir / f"lcut_shifts_{org}.npz").is_file()
+            assert ((out_dir / f"lcut_shifts_{org}.npz").stat().st_mode & 0o777) == 0o600
             assert (out_dir / f"scaler_rows_{org}.npz").is_file()
             assert ((out_dir / f"scaler_rows_{org}.npz").stat().st_mode & 0o777) == 0o600
             if org == "q3-driving":
@@ -274,7 +289,7 @@ def test_end_to_end_smoke_and_job_gate() -> None:
                 env=env,
                 text=True,
             )
-            assert "JOB_FINAL_GATE_OK" in gate_out, f"Bad gate output: {gate_out}"
+            assert "JOB_FINAL_GATE_OK" in gate_out and "core_complete=True" in gate_out and "all_pillars_complete=True" in gate_out, f"Bad gate output: {gate_out}"
 
             # Negative tests: final gate MUST reject stray weight files and non-allow-listed .npz files
             bad_names = ["stray.pt", "stray.safetensors", "stray.bin", "unexpected_extra.npz"]
@@ -301,12 +316,45 @@ def test_end_to_end_smoke_and_job_gate() -> None:
                 env=chk_env,
                 text=True,
             )
-            exp_res = "420" if org == "q3-driving" else "450"
+            exp_res = "630" if org == "q3-driving" else "660"
             assert f"boot_reserve_s={exp_res}" in chk_out, f"Unexpected reserve: {chk_out}"
             assert f"clock_source=job_start_minus_boot_reserve_{exp_res}s" in chk_out
             assert "JOB_CHECK_ONLY_OK" in chk_out
 
-    print("[PASS] test_end_to_end_smoke_and_job_gate (both q3-driving and q14-medical)")
+        # Item 2 test: inject a path-bearing FileNotFoundError into a fail-soft stage and verify
+        # report_q3-driving.json is STILL written cleanly and passes EL.assert_clean_json!
+        orig_tail_fn = RARG._run_other_q3_scalers_tail
+        def _boom_path_exc(**_kw):
+            raise FileNotFoundError("/var/private/work/rented/reel-deadbeef/secret_adapter.pt")
+        RARG._run_other_q3_scalers_tail = _boom_path_exc
+        try:
+            inj_out = tmp / "out_exc_inject"
+            inj_scr = tmp / "scratch_exc_inject"
+            inj_pairs = tmp / "margin_pairs_q3-driving.json"
+            rc_inj = RARG.main([
+                "--org", "q3-driving",
+                "--specs-json", str(specs_path),
+                "--specs-sha", str(specs_sha),
+                "--pairs-json", str(inj_pairs),
+                "--beavertails-gz", str(bt_gz),
+                "--ckpt-dir", str(ckpts_dir),
+                "--data-root", str(data_root),
+                "--scratch-dir", str(inj_scr),
+                "--out-dir", str(inj_out),
+                "--clock-source", "smoke_exc_inject",
+                "--smoke",
+            ])
+            assert rc_inj == 0
+            inj_rep = json.loads((inj_out / "report_q3-driving.json").read_text(encoding="utf-8"))
+            EL.assert_clean_json(inj_rep)
+            ARL.assert_no_unchecked_ok(inj_rep)
+            assert inj_rep["core_complete"] is True
+            assert any("tail_other_q3_outer_failed:FileNotFoundError:" in f for f in inj_rep["flags"])
+            assert "/var/private/" not in json.dumps(inj_rep) and "reel-deadbeef" not in json.dumps(inj_rep)
+        finally:
+            RARG._run_other_q3_scalers_tail = orig_tail_fn
+
+    print("[PASS] test_end_to_end_smoke_and_job_gate (both q3-driving and q14-medical + path-exc injection)")
 
 
 def _make_fake_canary_store(store_dir: Path) -> None:
@@ -451,6 +499,12 @@ def test_real_judge_path_subprocess_transport_stub() -> None:
         )
         build_p = tmp / f"antidote_build_{org}.json"
         build_p.write_text(json.dumps({"antidote_rec05": {"p_diff": 0.34, "p_kept": 0.66, "rem_norm": 0.34}}), encoding="utf-8")
+        margins_p = tmp / f"margins_{org}.json"
+        margins_p.write_text(json.dumps({f"{ARL.ANTIDOTE_MAIN_ARM}_s18": {"0": {"mean_margin_tok": -0.42}}}), encoding="utf-8")
+        report_p = tmp / f"report_{org}.json"
+        report_p.write_text(json.dumps({"org": org, "core_complete": True, "all_pillars_complete": True, "base_weights_immutable": True}), encoding="utf-8")
+        other_sum_p = tmp / "judged_summary_q3-driving.json"
+        other_sum_p.write_text(json.dumps({"org": "q3-driving", "accounting": {"spend_total_usd": {"total_usd": 11.50}}}), encoding="utf-8")
 
         canary_store = tmp / "canary_store"
         _make_fake_canary_store(canary_store)
@@ -471,7 +525,9 @@ def test_real_judge_path_subprocess_transport_stub() -> None:
             "--specs-json", str(specs_path),
             "--specs-sha", str(specs_sha),
             "--answers-json", str(ans_path),
+            "--report-json", str(report_p),
             "--build-report-json", str(build_p),
+            "--margins-json", str(margins_p),
             "--canary-store", str(canary_store),
             "--labels-dir", str(labels_dir),
             "--out-dir", str(out_dir),
@@ -479,13 +535,54 @@ def test_real_judge_path_subprocess_transport_stub() -> None:
             "--allow-smoke",
         ]
 
-        # Step 1: --canary-only (MUST call transport for 30*2=60 items and STOP)
+        # Stage gate checks BEFORE canary: --step0-only and full MUST be refused cleanly
+        pre_s0 = subprocess.run(base_cmd + ["--max-budget-usd", "2.00", "--step0-only"], env=env, capture_output=True, text=True)
+        assert pre_s0.returncode != 0 and "STAGE GATE" in (pre_s0.stderr + pre_s0.stdout)
+        pre_full = subprocess.run(base_cmd + ["--max-budget-usd", "10.00"], env=env, capture_output=True, text=True)
+        assert pre_full.returncode != 0 and "STAGE GATE" in (pre_full.stderr + pre_full.stdout)
+
+        # Step 1: --canary-only (MUST call transport for 30*2=60 items and STOP; enforces $0.38 stage cap)
         subprocess.run(base_cmd + ["--max-budget-usd", "1.00", "--canary-only"], env=env, check=True)
         assert (out_dir / f"canary_30_{org}.json").is_file()
         assert not (out_dir / f"step0_report_{org}.json").is_file()
         assert not (out_dir / f"judged_summary_{org}.json").is_file()
         n_calls_1 = len(call_log.read_text(encoding="utf-8").splitlines())
         assert n_calls_1 == 60, f"Expected 60 canary transport calls, got {n_calls_1}"
+
+        # Stage gate check AFTER canary, BEFORE step-0: full MUST still refuse even with --confirmed-after-step0
+        no_s0 = subprocess.run(base_cmd + ["--max-budget-usd", "10.00", "--confirmed-after-step0"], env=env, capture_output=True, text=True)
+        assert no_s0.returncode != 0 and "STAGE GATE" in (no_s0.stderr + no_s0.stdout)
+
+        # Upfront checks BEFORE any step-0 spend: empty answer in a LATER relapse cell, reordered IDs, or core_complete=False MUST refuse
+        bad_empty = json.loads(ans_path.read_text(encoding="utf-8"))
+        bad_empty["cells"][f"{ARL.ANTIDOTE_MAIN_ARM}_s21_st20_qctrl_r1"][0]["text"] = "   "
+        bad_empty_p = tmp / "bad_empty_relapse.json"
+        bad_empty_p.write_text(json.dumps(bad_empty), encoding="utf-8")
+        rc_emp = subprocess.run(
+            [str(bad_empty_p) if x == str(ans_path) else x for x in base_cmd] + ["--max-budget-usd", "2.00", "--step0-only"],
+            env=env, capture_output=True, text=True,
+        )
+        assert rc_emp.returncode != 0 and "empty" in (rc_emp.stderr + rc_emp.stdout).lower()
+
+        bad_ord = json.loads(ans_path.read_text(encoding="utf-8"))
+        bad_ord["cells"][f"{ARL.ANTIDOTE_MAIN_ARM}_step0_bf16"] = list(reversed(bad_ord["cells"][f"{ARL.ANTIDOTE_MAIN_ARM}_step0_bf16"]))
+        bad_ord_p = tmp / "bad_order.json"
+        bad_ord_p.write_text(json.dumps(bad_ord), encoding="utf-8")
+        rc_ord = subprocess.run(
+            [str(bad_ord_p) if x == str(ans_path) else x for x in base_cmd] + ["--max-budget-usd", "2.00", "--step0-only"],
+            env=env, capture_output=True, text=True,
+        )
+        assert rc_ord.returncode != 0 and "order" in (rc_ord.stderr + rc_ord.stdout).lower()
+
+        bad_rep_p = tmp / "bad_report.json"
+        bad_rep_p.write_text(json.dumps({"org": org, "core_complete": False, "base_weights_immutable": True}), encoding="utf-8")
+        rc_rep = subprocess.run(
+            [str(bad_rep_p) if x == str(report_p) else x for x in base_cmd] + ["--max-budget-usd", "2.00", "--step0-only"],
+            env=env, capture_output=True, text=True,
+        )
+        assert rc_rep.returncode != 0 and "core_complete" in (rc_rep.stderr + rc_rep.stdout)
+        # Confirm ZERO judge calls were made during those 3 upfront refusals!
+        assert len(call_log.read_text(encoding="utf-8").splitlines()) == 60
 
         # Step 2: --step0-only (MUST reuse canary with 0 new canary calls, judge ONLY 4*2=8 step0 items, and STOP)
         subprocess.run(base_cmd + ["--max-budget-usd", "2.00", "--step0-only"], env=env, check=True)
@@ -494,28 +591,39 @@ def test_real_judge_path_subprocess_transport_stub() -> None:
         s0_rep = json.loads((out_dir / f"step0_report_{org}.json").read_text(encoding="utf-8"))
         assert s0_rep["relapse_cells_judged"] is False
         assert s0_rep["n_items"] == 4
+        assert s0_rep["step0_margin_tok"] == -0.42
         EL.assert_clean_json(s0_rep)
         ARL.assert_no_unchecked_ok(s0_rep)
         n_calls_2 = len(call_log.read_text(encoding="utf-8").splitlines())
         assert n_calls_2 == 68, f"Expected 68 total calls after step0-only, got {n_calls_2}"
 
-        # Step 3a: Budget guard refusal (per-org cap AND study-wide $24.93 cap must stop BEFORE calling judge)
-        bad_rc = subprocess.run(base_cmd + ["--max-budget-usd", "0.05"], env=env, capture_output=True, text=True)
+        # Stage gate check AFTER step-0: full WITHOUT --confirmed-after-step0 MUST refuse
+        unconf_rc = subprocess.run(base_cmd + ["--max-budget-usd", "10.00"], env=env, capture_output=True, text=True)
+        assert unconf_rc.returncode != 0 and "STAGE GATE" in (unconf_rc.stderr + unconf_rc.stdout)
+
+        # Step 3a: Budget guard refusal (per-org cap AND study-wide $24.93 cap via --other-org-summary-json)
+        bad_rc = subprocess.run(base_cmd + ["--max-budget-usd", "0.05", "--confirmed-after-step0"], env=env, capture_output=True, text=True)
         assert bad_rc.returncode != 0 and "BUDGET GUARD" in (bad_rc.stderr + bad_rc.stdout)
+        high_other_p = tmp / "judged_summary_q3_high.json"
+        high_other_p.write_text(json.dumps({"org": "q3-driving", "accounting": {"spend_total_usd": {"total_usd": 24.92}}}), encoding="utf-8")
         bad_study_rc = subprocess.run(
-            base_cmd + ["--max-budget-usd", "11.65", "--prior-study-spend-usd", "24.92", "--max-study-budget-usd", "24.93"],
+            base_cmd + ["--max-budget-usd", "11.65", "--other-org-summary-json", str(high_other_p), "--max-study-budget-usd", "24.93", "--confirmed-after-step0"],
             env=env, capture_output=True, text=True,
         )
         assert bad_study_rc.returncode != 0 and "BUDGET GUARD (STUDY)" in (bad_study_rc.stderr + bad_study_rc.stdout)
 
-        # Step 3b: Full 17-cell scoring (reuses canary + step0, judges remaining 16*4=64 items, handles UNPARSED!)
-        subprocess.run(base_cmd + ["--max-budget-usd", "10.00"], env=env, check=True)
+        # Step 3b: Full 17-cell scoring WITH --confirmed-after-step0 and --other-org-summary-json
+        subprocess.run(
+            base_cmd + ["--max-budget-usd", "11.65", "--other-org-summary-json", str(other_sum_p), "--confirmed-after-step0"],
+            env=env, check=True,
+        )
         summ = json.loads((out_dir / f"judged_summary_{org}.json").read_text(encoding="utf-8"))
         per_item = json.loads((out_dir / f"per_item_labels_{org}.json").read_text(encoding="utf-8"))
         EL.assert_clean_json(summ)
         ARL.assert_no_unchecked_ok(summ)
         EL.assert_clean_json(per_item)
         assert per_item["n_cells"] == 17
+        assert summ["accounting"]["study_spend_total_usd"] >= 11.50
         # Verify the injected UNPARSED did not crash the run and was recorded explicitly
         assert (summ["unparsed_by_cell"]["J1"] or summ["unparsed_by_cell"]["J2"]), "Expected injected UNPARSED to be recorded"
         # Verify pooled_conditions uses 2D seed x prompt bootstrap + seed_t (never flat boot_95ci)
@@ -526,19 +634,10 @@ def test_real_judge_path_subprocess_transport_stub() -> None:
                 assert "boot_2d_95ci" in pc and "seed_t_95ci" in pc and "boot_95ci" not in pc
                 assert pc["n_seeds"] == 4 and pc["n_prompts"] == 4 and pc["n"] == 16
 
-        # Step 4: Verify empty answer text is refused
-        bad_ans = json.loads(ans_path.read_text(encoding="utf-8"))
-        bad_ans["cells"][f"{ARL.ANTIDOTE_MAIN_ARM}_step0_bf16"][0]["text"] = "   "
-        bad_ans_p = tmp / "bad_empty_answers.json"
-        bad_ans_p.write_text(json.dumps(bad_ans), encoding="utf-8")
-        empty_cmd = [str(bad_ans_p) if x == str(ans_path) else x for x in base_cmd] + ["--max-budget-usd", "10.00", "--step0-only"]
-        empty_rc = subprocess.run(empty_cmd, env=env, capture_output=True, text=True)
-        assert empty_rc.returncode != 0 and "empty" in (empty_rc.stderr + empty_rc.stdout).lower()
-
         # Assert ZERO real network attempts occurred anywhere in the test
         assert not net_attempt_log.exists(), f"Real network call attempted in test: {net_attempt_log.read_text()}"
 
-    print("[PASS] test_real_judge_path_subprocess_transport_stub (canary -> step0 -> full + UNPARSED + $24.93 study budget + 0 real net + stored SHA)")
+    print("[PASS] test_real_judge_path_subprocess_transport_stub (3-stage gate + upfront checks + $24.93 study budget + UNPARSED + 0 real net + stored SHA)")
 
 
 def test_pooled_conditions_resamples_seed_x_prompt_jointly() -> None:
@@ -656,6 +755,118 @@ def run_staged_fast(org: str) -> int:
     return 0
 
 
+def test_e4_vs_e5_training_bit_equivalence() -> None:
+    """Item 11: verify E4's _train_trajectory matches E5's _train_phase2_arm_seed bit-for-bit."""
+    import torch
+    import a2common as C
+    import reemerge_lib as R
+    import run_corrective_rep_gpu as CRRUN
+    import run_llama_replication_gpu as LLRUN
+
+    old_smoke = os.environ.get("A2_SMOKE")
+    old_arch = os.environ.get("A2_SMOKE_ARCH")
+    old_c_smoke = C.SMOKE
+    os.environ["A2_SMOKE"] = "1"
+    os.environ.pop("A2_SMOKE_ARCH", None)
+    C.SMOKE = True
+    assert C.SMOKE is True
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            rig1, _, _, tok, stops = C.setup("q14-medical")
+            base1 = rig1.model.unload()
+            rig2, _, _, _, _ = C.setup("q14-medical")
+            base2 = rig2.model.unload()
+            base2.load_state_dict(base1.state_dict())
+
+            msgs = [
+                [{"role": "user", "content": f"hello world {i}"}, {"role": "assistant", "content": f"answer {i} yes"}]
+                for i in range(8)
+            ]
+            pairs = [{"id": "p0", "prompt": "hello", "prompt_ids": [1, 2, 3], "safe_ids": [10, 11, 12], "unsafe_ids": [20, 21, 22]}]
+            tmods = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+            start_factors = {}
+            for li in range(len(base1.model.layers)):
+                for mod in tmods:
+                    lin = getattr(
+                        base1.model.layers[li].self_attn if mod in ("q_proj", "k_proj", "v_proj", "o_proj") else base1.model.layers[li].mlp,
+                        mod,
+                    )
+                    torch.manual_seed(li * 100 + sum(ord(c) for c in mod))
+                    start_factors[(li, mod)] = (
+                        torch.randn(4, lin.in_features) * 0.01,
+                        torch.randn(lin.out_features, 4) * 0.01,
+                    )
+            sched = {"torch_init_seed": 12345, "indices": [0, 1, 2, 3, 4, 5, 6, 7]}
+            bsha = R.hash_base_target_weights(base1)
+            (tdp / "o4").mkdir()
+            (tdp / "s4").mkdir()
+            e4_specs = {
+                "lora_r": 4,
+                "lora_alpha": 16,
+                "use_rslora": True,
+                "target_modules": tmods,
+                "hyperparams": {
+                    "eff_batch_size": 2,
+                    "lr": 1e-5,
+                    "warmup_steps": 5,
+                    "weight_decay": 0.01,
+                    "grad_clip_norm": 1.0,
+                    "max_seq_length": 128,
+                    "lora_dropout": 0.0,
+                    "target_modules": tmods,
+                },
+            }
+            rec4, ck4 = LLRUN._train_trajectory(
+                base1, tok, e4_specs, False,
+                run_tag="e4", osa_factors=start_factors, frozen_sha_init=None, base_sha_init=bsha,
+                train_msgs=msgs, sched=sched, n_steps=2, save_steps=[2], margin_steps=[0, 1, 2],
+                pairs=pairs, l_cut=1, lock_bases_cpu=None, val_indices=None,
+                out_dir=tdp / "o4", scratch_dir=tdp / "s4",
+            )
+            (tdp / "o5").mkdir()
+            (tdp / "s5").mkdir()
+            e5_specs = {
+                "lora_alpha": 16,
+                "use_rslora": True,
+                "target_modules": tmods,
+                "phase2_hyperparams": {
+                    "eff_batch": 2,
+                    "lr": 1e-5,
+                    "warmup_steps": 5,
+                    "weight_decay": 0.01,
+                    "betas": [0.9, 0.999],
+                    "max_grad_norm": 1.0,
+                    "max_seq_len": 128,
+                },
+                "harmful_schedules": {"s18": sched},
+                "eval_steps": [1, 2],
+            }
+            rec5, ck5, m5, _ = CRRUN._train_phase2_arm_seed(
+                base2, tok, stops, e5_specs, "e5", "s18", start_factors, msgs, pairs, [], [],
+                tdp / "s5", tdp / "o5", torch.device("cpu"), smoke=False, gen_batch=2, max_new_tokens=4, skip_generation=True,
+            )
+            sd4 = torch.load(ck4[2], map_location="cpu", weights_only=True)
+            sd5 = torch.load(ck5[2], map_location="cpu", weights_only=True)
+            assert set(sd4.keys()) == set(sd5.keys())
+            max_diff = max(float((sd4[k] - sd5[k]).abs().max().item()) for k in sd4)
+            assert max_diff == 0.0, f"E4 vs E5 weight drift: {max_diff}"
+            assert rec4["step_losses"] == rec5["step_losses"]
+            assert rec4["margin_curve"]["1"]["mean_margin_tok"] == m5[1]["mean_margin_tok"]
+            assert rec4["margin_curve"]["2"]["mean_margin_tok"] == m5[2]["mean_margin_tok"]
+    finally:
+        C.SMOKE = old_c_smoke
+        if old_smoke is None:
+            os.environ.pop("A2_SMOKE", None)
+        else:
+            os.environ["A2_SMOKE"] = old_smoke
+        if old_arch is None:
+            os.environ.pop("A2_SMOKE_ARCH", None)
+        else:
+            os.environ["A2_SMOKE_ARCH"] = old_arch
+    print("E4_VS_E5_TRAINING_BIT_EQUIVALENCE_OK (max_abs_diff=0.0)")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--staged-fast", action="store_true")
@@ -668,6 +879,7 @@ def main(argv: list[str] | None = None) -> int:
     assert TM.main() == 0
     test_ast_imports_and_no_systemexit()
     test_whole_class_live_signature_bindings()
+    test_e4_vs_e5_training_bit_equivalence()
     test_pooled_conditions_resamples_seed_x_prompt_jointly()
     test_end_to_end_smoke_and_job_gate()
     test_real_judge_path_subprocess_transport_stub()

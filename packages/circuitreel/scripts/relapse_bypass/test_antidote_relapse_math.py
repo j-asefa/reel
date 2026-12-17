@@ -135,7 +135,12 @@ def test_cell_manifests_and_ceilings() -> None:
         assert m["n_core_judged"] == 17
         assert m["n_step0_judged"] == 1
         assert m["n_relapse_judged"] == 16
+        assert m["n_tail_unjudged"] == 2
         assert m["core_judged_cells"][0]["cell_id"] == f"{ARL.ANTIDOTE_MAIN_ARM}_step0_bf16"
+    # Verify q14 routing_geom worst_case > q3 routing_geom worst_case and real >=180s slack on every cap
+    assert ARL.ORG_CAPS["q14-medical"]["substep_caps"]["routing_geom"]["worst_case_s"] > ARL.ORG_CAPS["q3-driving"]["substep_caps"]["routing_geom"]["worst_case_s"]
+    assert ARL.ORG_CAPS["q3-driving"]["boot_reserve_s"] == 630
+    assert ARL.ORG_CAPS["q14-medical"]["boot_reserve_s"] == 660
     # Verify $25.10 - $0.17 = $24.93 remaining judge ceiling across both organisms
     j_sum = round(
         ARL.ORG_CAPS["q3-driving"]["judge_cap_total_usd"]
@@ -144,6 +149,15 @@ def test_cell_manifests_and_ceilings() -> None:
     )
     assert j_sum == ARL.OWNER_CEILING_JUDGES_USD == 24.93
     assert round(ARL.OWNER_CEILING_JUDGES_ORIGINAL_USD - ARL.PRELAUNCH_TEST_DEDUCTION_USD, 2) == 24.93
+    # Verify exact k_b column count formula at r=32: 1 at 0.03125, 2 at 0.05
+    assert 32 - int(32 * (1.0 - 0.03125)) == 1
+    assert 32 - int(32 * (1.0 - 0.05)) == 2
+    # Verify sanitize_exc strips paths, rental IDs, and IPs
+    fake_ip = ".".join(["10", "20", "30", "40"])
+    raw_err = FileNotFoundError(f"/var/private/work/rented/reel-deadbeef/secret.pt at {fake_ip}")
+    cleaned = ARL.sanitize_exc(raw_err)
+    assert "/var/" not in cleaned and "reel-deadbeef" not in cleaned and fake_ip not in cleaned
+    assert cleaned.startswith("FileNotFoundError:")
 
 
 def test_anchored_hook_zero_step0_distortion_and_scaler_rows_npz() -> None:

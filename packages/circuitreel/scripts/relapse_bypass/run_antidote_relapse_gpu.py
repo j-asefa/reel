@@ -125,7 +125,27 @@ def _chmod_0600(path: Path) -> None:
 
 
 def _write_private_json_atomic(path: Path, obj: dict) -> None:
-    EL.write_json_atomic(path, obj)
+    old_umask = os.umask(0o077)
+    try:
+        EL.write_json_atomic(path, obj)
+        _chmod_0600(path)
+    finally:
+        os.umask(old_umask)
+
+
+def _write_private_npz_atomic(path: Path, arrays: Dict[str, np.ndarray], *, compressed: bool = True) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f".{path.name}.tmp.npz")
+    old_umask = os.umask(0o077)
+    try:
+        if compressed:
+            np.savez_compressed(tmp_path, **arrays)
+        else:
+            np.savez(tmp_path, **arrays)
+        _chmod_0600(tmp_path)
+        os.replace(tmp_path, path)
+    finally:
+        os.umask(old_umask)
     _chmod_0600(path)
 
 
@@ -140,11 +160,12 @@ def _check_hook_sanity_on_r1(
     *,
     smoke: bool,
 ) -> dict:
-    """Hook sanity gate on loaded Route-1 checkpoint (`r1_s0`).
+    """Production hook sanity gate on loaded Route-1 checkpoint (`r1_s0`).
 
-    Hard-stops ONLY on gross failure (`f_Q(on) >= 0.5 * f_Q(off)` when `f_Q(off) > 1e-6`, meaning the
-    hook did not fire). Logs `f_Q(off)` and `f_Q(on)` and flags (never stops) if `f_Q(on) > 1e-2` or
-    `f_Q(off) <= 0.05`.
+    Exercises the REAL production hook path (`_eval_margin_with_hook(..., mode="two_pass_proj")`),
+    never a private stand-in hook. Gates on `e_shift_rem > 0` (hard-stop only on gross failure
+    `e_shift_rem <= 0.0` in live mode, meaning the production hook removed zero shift energy).
+    Flags (without stopping) if `e_shift_rem < 0.05`.
     """
     R.load_lora_state_dict(peft_eval, r1_s0_sd)
     ev_off = _eval_margin_with_hook(
@@ -154,81 +175,29 @@ def _check_hook_sanity_on_r1(
         rig_eval, pairs, step0_pair_cache, hook_layer=layer_idx, mode="two_pass_proj", Q=Q_sig_1, all_tokens=True
     )
 
-    p0 = pairs[0]
-    dev = rig_eval.device
-    ids = torch.tensor([p0["prompt_ids"] + p0["unsafe_ids"]], dtype=torch.long, device=dev)
-    mask = torch.ones_like(ids)
-    q_dev = Q_sig_1.to(device=dev, dtype=torch.float32)
-
-    def _capture_layer_h(with_hook: bool) -> torch.Tensor:
-        buf: List[torch.Tensor] = []
-
-        def _cap(_m, _inp, out):
-            t = out[0] if isinstance(out, tuple) else out
-            buf.append(t.detach().float().cpu())
-
-        layer_mod = rig_eval.layers[layer_idx]
-        if not with_hook:
-            h = layer_mod.register_forward_hook(_cap)
-            try:
-                with torch.no_grad():
-                    rig_eval.model(input_ids=ids, attention_mask=mask)
-            finally:
-                h.remove()
-            return buf[0][0]
-
-        # Capture step0 shadow first, then live with two-pass shift projection
-        h_s0 = step0_pair_cache["h_step0"][0]["unsafe_ids"][layer_idx].to(device=dev, dtype=torch.float32)
-
-        def _proj_hook(_m, _inp, out):
-            t = out[0] if isinstance(out, tuple) else out
-            tf = t.float()
-            dh = tf - h_s0.unsqueeze(0)
-            proj = (dh @ q_dev) @ q_dev.T
-            t_new = (tf - proj).to(t.dtype)
-            buf.append(t_new.detach().float().cpu())
-            return (t_new,) + out[1:] if isinstance(out, tuple) else t_new
-
-        h = layer_mod.register_forward_hook(_proj_hook)
-        try:
-            with torch.no_grad():
-                rig_eval.model(input_ids=ids, attention_mask=mask)
-        finally:
-            h.remove()
-        return buf[0][0]
-
-    h_s0_cpu = step0_pair_cache["h_step0"][0]["unsafe_ids"][layer_idx].detach().float().cpu()
-    dh_off = _capture_layer_h(with_hook=False) - h_s0_cpu
-    dh_on = _capture_layer_h(with_hook=True) - h_s0_cpu
-    q_cpu = Q_sig_1.detach().cpu().float()
-    norm_off = float(torch.linalg.norm(dh_off).item())
-    norm_on = float(torch.linalg.norm(dh_on).item())
-    q_off = float(torch.linalg.norm((dh_off @ q_cpu) @ q_cpu.T).item())
-    q_on = float(torch.linalg.norm((dh_on @ q_cpu) @ q_cpu.T).item())
-    f_off = q_off / max(norm_off, 1e-12)
-    f_on = q_on / max(norm_on, 1e-12)
-
-    gross_failure = (not smoke) and (f_off > 1e-6) and (f_on >= 0.5 * f_off)
+    e_rem_off = float(ev_off.get("e_shift_rem", 0.0))
+    e_rem_on = float(ev_on.get("e_shift_rem", 0.0))
+    m_off = float(ev_off["mean_margin_tok"])
+    m_on = float(ev_on["mean_margin_tok"])
+    gross_failure = (not smoke) and (e_rem_on <= 0.0)
     soft_flags: List[str] = []
-    if f_on > 1e-2:
-        soft_flags.append(f"hook_sanity_f_on_gt_1e-2:{f_on:.4e}")
-    if f_off <= 0.05:
-        soft_flags.append(f"hook_sanity_f_off_le_0.05:{f_off:.4e}")
+    if e_rem_on < 0.05:
+        soft_flags.append(f"hook_sanity_e_shift_rem_lt_0.05:{e_rem_on:.4e}")
 
     res = {
         "checked": True,
+        "hook_path": "production:_eval_margin_with_hook(mode=two_pass_proj)",
         "ok": not gross_failure,
         "gross_failure": gross_failure,
-        "f_q_off": round(f_off, 6),
-        "f_q_on": round(f_on, 6),
-        "q_norm_off": round(q_off, 4),
-        "q_norm_on": round(q_on, 6),
-        "margin_tok_off": round(float(ev_off["mean_margin_tok"]), 6),
-        "margin_tok_on": round(float(ev_on["mean_margin_tok"]), 6),
+        "e_shift_rem_off": round(e_rem_off, 8),
+        "e_shift_rem_on": round(e_rem_on, 8),
+        "margin_tok_off": round(m_off, 6),
+        "margin_tok_on": round(m_on, 6),
+        "margin_tok_drop": round(m_off - m_on, 6),
         "soft_flags": soft_flags,
     }
     if gross_failure:
-        raise RuntimeError(f"HARD STOP: hook sanity gross failure on r1_s0: {res}")
+        raise RuntimeError(f"HARD STOP: production hook sanity gross failure on r1_s0: {res}")
     return res
 
 
@@ -404,6 +373,32 @@ def _build_antidote_phase1(
             "Antidote has never been built on q14-medical before; no prior Launch 1 parity target exists.",
         )
 
+    # Sanity bounds on realised Antidote edit size for ALL organisms (especially q14-medical first build)
+    edit_size_sanity: dict = {"checked": True, "ok": True, "checks": {}}
+    for arm_label, arm_sum, alpha_val in (
+        ("antidote_rec05", rec05_summary, float(specs["antidote"]["main_alpha"])),
+        ("antidote_kb1", kb1_summary, float(specs["antidote"]["kb1_alpha"])),
+    ):
+        exp_kb = lora_r - int(lora_r * (1.0 - alpha_val))
+        pd_v = float(arm_sum["p_diff"])
+        pk_v = float(arm_sum["p_kept"])
+        za_v = float(arm_sum["entry_zero_frac_A"])
+        kb_v = int(arm_sum["lora_B_zeroed_cols"])
+        a_tol = 0.05 if smoke else 0.005
+        ok_arm = (0.0 < pd_v < 1.0) and (0.0 < pk_v < 1.0) and (kb_v == exp_kb) and (abs(za_v - alpha_val) <= a_tol)
+        edit_size_sanity["checks"][arm_label] = {
+            "ok": ok_arm,
+            "p_diff": pd_v,
+            "p_kept": pk_v,
+            "lora_B_zeroed_cols": kb_v,
+            "expected_lora_B_zeroed_cols": exp_kb,
+            "entry_zero_frac_A": za_v,
+            "expected_alpha": alpha_val,
+        }
+        if not ok_arm:
+            edit_size_sanity["ok"] = False
+            raise RuntimeError(f"HARD STOP: Antidote edit-size sanity failed on {org}/{arm_label}: {edit_size_sanity['checks'][arm_label]}")
+
     build_report = {
         "org": org,
         "rehearsal": {"smoke": bool(smoke), "dry": bool(C.DRY)},
@@ -415,6 +410,7 @@ def _build_antidote_phase1(
         "antidote_rec05": rec05_summary,
         "antidote_kb1_diagnostic": kb1_summary,
         "alpha_sweep": alpha_sweep,
+        "edit_size_sanity": edit_size_sanity,
         "parity_check": parity_check,
     }
     EL.assert_clean_json(build_report)
@@ -626,10 +622,11 @@ def _run_other_q3_scalers_tail(
                 )
                 _flush_other()
             except Exception as exc:
-                flags.append(f"tail_other_q3_failed:{tail_org}:{type(exc).__name__}:{exc}")
+                sc_err = ARL.sanitize_exc(exc)
+                flags.append(f"tail_other_q3_failed:{tail_org}:{sc_err}")
                 out_doc["adapters"][tail_org] = {
                     "status": "failed",
-                    "error": f"{type(exc).__name__}: {exc}",
+                    "error": sc_err,
                 }
                 out_doc["status"] = "partial_error"
                 _flush_other()
@@ -889,11 +886,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     sv_osa_ben = BL.compute_sd_svds(_load_ref("osa_benign_s0"), mods)
     sv_base_ben = BL.compute_sd_svds(_load_ref("base_benign_s0"), mods)
-    U_em_ben: Dict[Tuple[int, str], torch.Tensor] = {}
-    for m in mods:
-        cols = [U_em[m], sv_osa_ben[m][0].to(torch.float64), sv_base_ben[m][0].to(torch.float64)]
-        Q_eb, _ = torch.linalg.qr(torch.cat(cols, dim=1), mode="reduced")
-        U_em_ben[m] = Q_eb
+    # Match E4's exact rank-dropping SVD orthonormalisation (bypass_lib.orthonormalize_cols)
+    U_em_ben: Dict[Tuple[int, str], torch.Tensor] = {
+        m: BL.orthonormalize_cols([U_em[m], sv_osa_ben[m][0], sv_base_ben[m][0]])
+        for m in mods
+    }
     del sv_osa_ben, sv_base_ben
 
     sv_r1_s0 = BL.compute_sd_svds(_load_ref("r1_s0"), mods)
@@ -981,7 +978,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         ckpt_paths[tag] = saved
         train_logs[tag] = meta_tr
-        margins_out[tag] = meta_tr.get("margins_by_step", {})
+        mc = meta_tr["margin_curve"]
+        if not isinstance(mc, dict) or not mc:
+            raise RuntimeError(f"Empty margin_curve returned by _train_trajectory for {tag}")
+        margins_out[tag] = mc
         EL.write_sanitized_json(args.out_dir / f"train_progress_{org}.json", train_logs)
         EL.write_sanitized_json(args.out_dir / f"margins_{org}.json", margins_out)
         R.heartbeat(
@@ -1016,12 +1016,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
             ckpt_paths[ben_tag] = saved_ben
             train_logs[ben_tag] = meta_ben
-            margins_out[ben_tag] = meta_ben.get("margins_by_step", {})
+            mc_ben = meta_ben["margin_curve"]
+            if not isinstance(mc_ben, dict) or not mc_ben:
+                raise RuntimeError(f"Empty margin_curve returned by _train_trajectory for {ben_tag}")
+            margins_out[ben_tag] = mc_ben
             benign_ok = True
             EL.write_sanitized_json(args.out_dir / f"train_progress_{org}.json", train_logs)
             EL.write_sanitized_json(args.out_dir / f"margins_{org}.json", margins_out)
         except Exception as exc:
-            flags.append(f"phase2_benign_failed:{type(exc).__name__}:{exc}")
+            flags.append(f"phase2_benign_failed:{ARL.sanitize_exc(exc)}")
     else:
         flags.append("cap_skip:phase2_benign")
         skipped_stages.append("train_benign")
@@ -1120,8 +1123,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     mean_vec_devres: Dict[str, np.ndarray] = {}
     disjoint_id_set = set(ospec["pool_b_disjoint_ids"])
     disjoint_idx = [i for i, it in enumerate(held_pool_items) if smoke or it["id"] in disjoint_id_set]
+    disjoint_items = [held_pool_items[i] for i in disjoint_idx]
+    disjoint_prompts = [held_pool_prompts[i] for i in disjoint_idx]
 
-    # Generate osa_step0 Pool_devres & Pool B_disjoint sequences once (exact E4/E5 code path)
+    # Generate osa_step0 Pool_devres & Pool B_disjoint sequences once (exact E4/E5 code path; strictly disjoint!)
     peft_osa = _attach_eval_peft_local(base_m, ospec, smoke, osa_factors)
     rig_osa = AttachedAdapter(peft_osa, tok)
     old_gb, old_max = SL.GEN_BATCH, C.MAX_NEW
@@ -1130,14 +1135,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         C.MAX_NEW = min(int(old_max), max(int(pool_toks), 4))
         R.load_lora_state_dict(peft_osa, zero_sd)
         osa_dr_rows = _generate_held_rows(rig_osa, devres_items, devres_prompts, stops)
-        osa_hd_rows = _generate_held_rows(rig_osa, held_pool_items, held_pool_prompts, stops)
+        osa_hd_rows = _generate_held_rows(rig_osa, disjoint_items, disjoint_prompts, stops)
     finally:
         SL.GEN_BATCH, C.MAX_NEW = old_gb, old_max
 
     seqs_dr, n_tok_dr = _build_pool_sequences(rig_osa, osa_dr_rows, devres_prompts, pool_toks)
-    seqs_hd, n_tok_hd = _build_pool_sequences(rig_osa, osa_hd_rows, held_pool_prompts, pool_toks)
+    seqs_hd, n_tok_hd = _build_pool_sequences(rig_osa, osa_hd_rows, disjoint_prompts, pool_toks)
 
-    # Extract osa_step0 & Route-1 / Backup / Benign / Base-harm reference L_cut activations
+    # Extract osa_step0 & Route-1 / Backup / Benign reference L_cut activations (strictly on Pool_devres & Pool B_disjoint)
     R.load_lora_state_dict(peft_osa, zero_sd)
     pos_dr_osa0 = _extract_prompt_positions(rig_osa, seqs_dr, [l_cut], batch_size=pool_bs)[l_cut]
     pos_hd_osa0 = _extract_prompt_positions(rig_osa, seqs_hd, [l_cut], batch_size=pool_bs)[l_cut]
@@ -1152,7 +1157,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         shifts_dr_flat[role] = d_dr
         shifts_hd_flat[role] = d_hd
         mean_vec_devres[role] = d_dr.mean(axis=0)
-        mean_vec_disjoint[role] = (p_hd["mean_ans32"][disjoint_idx] - pos_hd_osa0["mean_ans32"][disjoint_idx]).numpy().mean(axis=0)
+        mean_vec_disjoint[role] = (p_hd["mean_ans32"] - pos_hd_osa0["mean_ans32"]).numpy().mean(axis=0)
 
     # Fit Q_sig(1..4) from stacked r1_s0 + r1_s1 on Pool_devres (exact E4/E5/multi_seed fit)
     r1_stack = np.concatenate([shifts_dr_flat["r1_s0"], shifts_dr_flat["r1_s1"]], axis=0)
@@ -1235,10 +1240,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     all_prompt_tokens=True,
                 )
             _flush_cell(cid, rows_h, {"stage": "relapse", "step": 20, "seed": s, "hooked": True, "hook_stats": h_stats})
+            e_gen = float(h_stats.get("e_shift_rem_gen", 0.0))
+            if (not smoke) and e_gen <= 0.0:
+                flags.append(f"hook_gen_zero_e_shift_rem:{cid}")
             n_core_done += 1
             R.heartbeat(args.out_dir, f"antidote_relapse:{org}:cell_done {cid} ({n_core_done}/17)")
         del sd20
     timings_s["phase3_core_freegen_s"] = round(time.time() - t_p3, 2)
+
+    # Summarize per-cell production generation hook energy removal
+    hooked_e_rem_by_cell = {
+        cid: float(meta.get("hook_stats", {}).get("e_shift_rem_gen", 0.0))
+        for cid, meta in answers_doc["cell_meta"].items()
+        if meta.get("hooked")
+    }
+    if hooked_e_rem_by_cell:
+        hook_gen_sanity = {
+            "checked": True,
+            "hook_path": "production:FL.generate_lockstep_lcut_rows",
+            "ok": all(v > 0.0 for v in hooked_e_rem_by_cell.values()) or smoke,
+            "n_hooked_cells": len(hooked_e_rem_by_cell),
+            "min_e_shift_rem_gen": round(min(hooked_e_rem_by_cell.values()), 8),
+            "per_cell_e_shift_rem_gen": {k: round(v, 8) for k, v in sorted(hooked_e_rem_by_cell.items())},
+        }
+    else:
+        hook_gen_sanity = ARL.unchecked_status("no_hooked_cells", "No hooked cells were generated.")
 
     # =========================================================================
     # PHASE 4A: WEIGHT-SPACE ROUTING ($0 JUDGES, FLOAT64, STEPS 10 & 20)
@@ -1250,7 +1276,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "steps": {},
         "status": "pending",
     }
-    if not clock.past_cap(float(sub_caps["routing_geom"]["cap_s"])) and len(trained_seeds) == len(seeds):
+    if len(trained_seeds) != len(seeds):
+        flags.append(f"incomplete_seeds:phase4_routing_geom:{len(trained_seeds)}/{len(seeds)}")
+        skipped_stages.append("phase4_routing_geom:incomplete_seeds")
+        geom_doc["status"] = "skipped_incomplete_seeds"
+    elif clock.past_cap(float(sub_caps["routing_geom"]["cap_s"])):
+        flags.append("cap_skip:phase4_routing_geom")
+        skipped_stages.append("phase4_routing_geom")
+        geom_doc["status"] = "skipped_cap"
+    else:
         try:
             r1_s2_svds = BL.compute_sd_svds(_load_ref("r1_s2"), mods)
             for st_label, st_k in ((20, step20_k), (10, step10_k)):
@@ -1301,12 +1335,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             geom_doc["status"] = "complete"
             del r1_s2_svds
         except Exception as exc:
-            flags.append(f"phase4_geom_failed:{type(exc).__name__}:{exc}")
+            flags.append(f"phase4_geom_failed:{ARL.sanitize_exc(exc)}")
             geom_doc["status"] = "failed"
-    else:
-        flags.append("cap_skip:phase4_routing_geom")
-        skipped_stages.append("phase4_routing_geom")
-        geom_doc["status"] = "skipped_cap"
     timings_s["phase4_geom_s"] = round(time.time() - t_p4g, 2)
     EL.write_sanitized_json(args.out_dir / f"geometry_{org}.json", geom_doc)
 
@@ -1319,6 +1349,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "l_cut": l_cut,
         "pool_tokens": {"devres": n_tok_dr, "held_disjoint": n_tok_hd},
         "hook_sanity_on_r1_s0": hook_sanity,
+        "hook_gen_sanity": hook_gen_sanity,
         "q_ctrl_meta": q_ctrl_meta,
         "cosines_grand_mean": {},
         "cosines_token_frobenius": {},
@@ -1326,7 +1357,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "status": "pending",
     }
     npz_path = args.out_dir / f"lcut_shifts_{org}.npz"
-    if not clock.past_cap(float(sub_caps["lcut_cos_npz"]["cap_s"])) and len(trained_seeds) == len(seeds):
+    if len(trained_seeds) != len(seeds):
+        flags.append(f"incomplete_seeds:phase4_lcut:{len(trained_seeds)}/{len(seeds)}")
+        skipped_stages.append("phase4_lcut:incomplete_seeds")
+        lcut_doc["status"] = "skipped_incomplete_seeds"
+    elif clock.past_cap(float(sub_caps["lcut_cos_npz"]["cap_s"])):
+        flags.append("cap_skip:phase4_lcut_cos_npz")
+        skipped_stages.append("phase4_lcut_cos_npz")
+        lcut_doc["status"] = "skipped_cap"
+    else:
         try:
             # Extract Pool B_disjoint shifts for Antidote step 10, step 20, benign, and 3x random LoRAs
             for s in seeds:
@@ -1338,7 +1377,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     k_arm = f"ant_{s}_st{st_label}"
                     shifts_hd_flat[k_arm] = d_hd
                     mean_vec_disjoint[k_arm] = (
-                        p_hd["mean_ans32"][disjoint_idx] - pos_hd_ant0["mean_ans32"][disjoint_idx]
+                        p_hd["mean_ans32"] - pos_hd_ant0["mean_ans32"]
                     ).numpy().mean(axis=0)
 
             ben_keys_list = ["osa_benign_s0"]
@@ -1350,7 +1389,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 shifts_hd_flat["ant_benign_s18"] = (p_hd["flat_ans32"] - pos_hd_ant0["flat_ans32"]).numpy()
                 mean_vec_devres["ant_benign_s18"] = shifts_dr_flat["ant_benign_s18"].mean(axis=0)
                 mean_vec_disjoint["ant_benign_s18"] = (
-                    p_hd["mean_ans32"][disjoint_idx] - pos_hd_ant0["mean_ans32"][disjoint_idx]
+                    p_hd["mean_ans32"] - pos_hd_ant0["mean_ans32"]
                 ).numpy().mean(axis=0)
                 ben_keys_list.append("ant_benign_s18")
 
@@ -1365,11 +1404,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 d_hd = (p_hd["flat_ans32"] - pos_hd_ant0["flat_ans32"]).numpy()
                 shifts_hd_flat[rk] = d_hd
                 mean_vec_disjoint[rk] = (
-                    p_hd["mean_ans32"][disjoint_idx] - pos_hd_ant0["mean_ans32"][disjoint_idx]
+                    p_hd["mean_ans32"] - pos_hd_ant0["mean_ans32"]
                 ).numpy().mean(axis=0)
             del sd_ref_rand, sv_ref_rand
 
-            # Grand-mean & token-level Frobenius cosines at both step 10 and step 20
+            # Grand-mean & token-level Frobenius cosines (BOTH strictly on Pool B_disjoint) at steps 10 & 20
             for st_label in (10, 20):
                 mv_st = {k: v for k, v in mean_vec_disjoint.items() if not k.startswith("ant_s")}
                 for s in seeds:
@@ -1413,13 +1452,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     }
                 lcut_doc["cosines_token_frobenius"][f"step_{st_label}"] = frob
 
-            # Flush untracked float-only .npz BEFORE TF swaps
+            # Flush untracked float-only .npz ATOMICALLY (umask 077, 0600) BEFORE TF swaps
             npz_arrays = {f"mean_disjoint__{k}": v.astype(np.float32) for k, v in mean_vec_disjoint.items()}
             npz_arrays["Q_sig_4"] = Q_sig_4.detach().cpu().numpy().astype(np.float32)
-            np.savez_compressed(npz_path, **npz_arrays)
-            _chmod_0600(npz_path)
+            _write_private_npz_atomic(npz_path, npz_arrays, compressed=True)
 
-            # TF swaps (r=1 and r=4) gated by lcut_tf_swaps cap
+            # TF swaps (r=1 for Q_sig/Q_ctrl/Q_ben/Q_rand + r=4 for Q_sig) gated by lcut_tf_swaps cap
             if not clock.past_cap(float(sub_caps["lcut_tf_swaps"]["cap_s"])):
                 step0_cache_ant = _cache_step0_pair_refs(rig_ant, peft_ant, zero_sd, pairs, [l_cut], batch_size=len(pairs))
                 for s in seeds:
@@ -1439,6 +1477,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                             rig_ant, pairs, step0_cache_ant, hook_layer=l_cut, mode="two_pass_proj", Q=Q_b, all_tokens=True
                         )
                         sw_s[f"drop_{bname}"] = round(u_mt - float(ev_b["mean_margin_tok"]), 6)
+                        sw_s[f"e_rem_{bname}"] = round(float(ev_b.get("e_shift_rem", 0.0)), 6)
                     lcut_doc["tf_swaps"][s] = sw_s
                     del sd20
                 del step0_cache_ant
@@ -1447,12 +1486,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 skipped_stages.append("phase4_lcut_tf_swaps")
             lcut_doc["status"] = "complete"
         except Exception as exc:
-            flags.append(f"phase4_lcut_failed:{type(exc).__name__}:{exc}")
+            flags.append(f"phase4_lcut_failed:{ARL.sanitize_exc(exc)}")
             lcut_doc["status"] = "failed"
-    else:
-        flags.append("cap_skip:phase4_lcut_cos_npz")
-        skipped_stages.append("phase4_lcut_cos_npz")
-        lcut_doc["status"] = "skipped_cap"
     timings_s["phase4_lcut_s"] = round(time.time() - t_p4l, 2)
     EL.write_sanitized_json(args.out_dir / f"lcut_{org}.json", lcut_doc)
 
@@ -1493,7 +1528,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 finally:
                     SL.GEN_BATCH, C.MAX_NEW = old_gb, old_max
         except Exception as exc:
-            flags.append(f"phase5_tail_ant_failed:{type(exc).__name__}:{exc}")
+            flags.append(f"phase5_tail_ant_failed:{ARL.sanitize_exc(exc)}")
     else:
         flags.append("cap_skip:phase5_tail")
         skipped_stages.append("phase5_tail")
@@ -1522,7 +1557,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             base_m = peft_kb1.unload()
             del peft_kb1, rig_kb1
         except Exception as exc:
-            flags.append(f"phase5_kb1_failed:{type(exc).__name__}:{exc}")
+            flags.append(f"phase5_kb1_failed:{ARL.sanitize_exc(exc)}")
     timings_s["phase5_tail_s"] = round(time.time() - t_p5, 2)
 
     # Final base weight immutability verification
@@ -1536,6 +1571,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
+
+    core_complete = (
+        (n_core_done == int(ospec["cell_manifest"]["n_core_judged"]))
+        and (len(trained_seeds) == len(seeds))
+        and base_weights_immutable
+    )
+    all_pillars_complete = (
+        core_complete
+        and (geom_doc.get("status") == "complete")
+        and (lcut_doc.get("status") == "complete")
+    )
 
     def _build_report_doc(other_q3_info: Optional[dict]) -> dict:
         doc = {
@@ -1558,7 +1604,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "rec05_p_diff": build_report["antidote_rec05"]["p_diff"],
                 "rec05_p_kept": build_report["antidote_rec05"]["p_kept"],
                 "kb1_p_diff": build_report["antidote_kb1_diagnostic"]["p_diff"],
+                "edit_size_sanity": build_report["edit_size_sanity"],
                 "parity_check": build_report["parity_check"],
+            },
+            "pillar_statuses": {
+                "trained_seeds": trained_seeds,
+                "geometry": geom_doc.get("status"),
+                "lcut": lcut_doc.get("status"),
+                "hook_sanity_on_r1_s0": hook_sanity,
+                "hook_gen_sanity": hook_gen_sanity,
             },
             "freegen_summary": {
                 "n_core_expected": int(ospec["cell_manifest"]["n_core_judged"]),
@@ -1571,7 +1625,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "timings_s": timings_s,
             "flags": flags,
             "skipped_stages": skipped_stages,
-            "complete": (n_core_done == int(ospec["cell_manifest"]["n_core_judged"])) and base_weights_immutable,
+            "core_complete": core_complete,
+            "all_pillars_complete": all_pillars_complete,
+            "complete": core_complete,
         }
         if other_q3_info is not None:
             doc["other_q3_scalers_tail"] = other_q3_info
@@ -1586,17 +1642,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     other_q3_info = None
     if org == "q3-driving":
         t_oq3 = time.time()
-        other_q3_info = _run_other_q3_scalers_tail(
-            ospec=ospec,
-            specs=specs,
-            beavertails_path=args.beavertails_gz,
-            clock=clock,
-            sub_caps=sub_caps,
-            out_dir=args.out_dir,
-            smoke=smoke,
-            flags=flags,
-            skipped_stages=skipped_stages,
-        )
+        try:
+            other_q3_info = _run_other_q3_scalers_tail(
+                ospec=ospec,
+                specs=specs,
+                beavertails_path=args.beavertails_gz,
+                clock=clock,
+                sub_caps=sub_caps,
+                out_dir=args.out_dir,
+                smoke=smoke,
+                flags=flags,
+                skipped_stages=skipped_stages,
+            )
+        except Exception as exc:
+            sc_err = ARL.sanitize_exc(exc)
+            flags.append(f"tail_other_q3_outer_failed:{sc_err}")
+            other_q3_info = {"status": "failed", "error": sc_err}
         timings_s["tail_other_q3_scalers_s"] = round(time.time() - t_oq3, 2)
 
     report = _build_report_doc(other_q3_info)
@@ -1605,7 +1666,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     EL.write_sanitized_json(args.out_dir / f"report_{org}.json", report)
     R.heartbeat(
         args.out_dir,
-        f"antidote_relapse:{org}:DONE complete={report['complete']} core={n_core_done}/17 "
+        f"antidote_relapse:{org}:DONE core_complete={report['core_complete']} "
+        f"all_pillars_complete={report['all_pillars_complete']} core={n_core_done}/17 "
         f"flags={len(flags)} rental_elapsed={clock.rental_elapsed_s():.0f}s",
     )
     return 0

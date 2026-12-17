@@ -92,16 +92,20 @@ def _run_judge_once(
     _assert_ejudge_item_schema(pending)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    if judge_fn is not None:
-        res = judge_fn(pending, out_path, judge=int(judge), pass_="a", workers=int(workers), fake=bool(fake))
-    elif fake:
-        res = _fake_judge_fn(pending, out_path, judge=int(judge), pass_="a", workers=int(workers), fake=True)
-    else:
-        res = SJ.run_judge(pending, out_path, judge=int(judge), pass_="a", workers=int(workers), fake=False)
+    old_umask = os.umask(0o077)
     try:
-        os.chmod(out_path, 0o600)
-    except OSError:
-        pass
+        if judge_fn is not None:
+            res = judge_fn(pending, out_path, judge=int(judge), pass_="a", workers=int(workers), fake=bool(fake))
+        elif fake:
+            res = _fake_judge_fn(pending, out_path, judge=int(judge), pass_="a", workers=int(workers), fake=True)
+        else:
+            res = SJ.run_judge(pending, out_path, judge=int(judge), pass_="a", workers=int(workers), fake=False)
+        try:
+            os.chmod(out_path, 0o600)
+        except OSError:
+            pass
+    finally:
+        os.umask(old_umask)
     return res
 
 
@@ -111,9 +115,22 @@ def _estimate_total_spend_usd(j1_rows: Dict[str, dict], j2_rows: Dict[str, dict]
     return {"j1_usd": round(s1, 4), "j2_usd": round(s2, 4), "total_usd": round(s1 + s2, 4)}
 
 
-def _study_existing_spend_usd(eff_labels_dir: Path, prior_study_spend_usd: float = 0.0) -> float:
-    """Sum actual spend across ALL organisms' label & canary JSONLs in eff_labels_dir plus prior_study_spend_usd."""
-    tot = float(prior_study_spend_usd)
+def _study_existing_spend_usd(
+    eff_labels_dir: Path,
+    *,
+    org: str,
+    prior_study_spend_usd: float = 0.0,
+    other_org_summary_path: Optional[Path] = None,
+) -> float:
+    """Compute cumulative study spend across BOTH organisms without relying on a shared labels dir.
+
+    Current organism's spend comes from eff_labels_dir. For the OTHER organism, takes the MAX of:
+      (a) spend found in eff_labels_dir (if directories are shared),
+      (b) spend recorded in `other_org_summary_path` (committed `judged_summary_<other>.json`), and
+      (c) explicit `prior_study_spend_usd`.
+    """
+    cur_org_spend = 0.0
+    other_from_dir = 0.0
     for o in ARL.ORGS:
         j1_all: Dict[str, dict] = {}
         j2_all: Dict[str, dict] = {}
@@ -126,8 +143,21 @@ def _study_existing_spend_usd(eff_labels_dir: Path, prior_study_spend_usd: float
             if p.is_file():
                 j2_all.update(SJ.load_jsonl(p))
         if j1_all or j2_all:
-            tot += float(_estimate_total_spend_usd(j1_all, j2_all)["total_usd"])
-    return round(tot, 4)
+            sp = float(_estimate_total_spend_usd(j1_all, j2_all)["total_usd"])
+            if o == org:
+                cur_org_spend += sp
+            else:
+                other_from_dir += sp
+
+    other_from_summary = 0.0
+    if other_org_summary_path is not None:
+        if not other_org_summary_path.is_file():
+            raise FileNotFoundError(f"Missing --other-org-summary-json: {other_org_summary_path}")
+        sdoc = json.loads(other_org_summary_path.read_text(encoding="utf-8"))
+        other_from_summary = float(sdoc.get("accounting", {}).get("spend_total_usd", {}).get("total_usd", 0.0))
+
+    other_spend = max(other_from_dir, other_from_summary, float(prior_study_spend_usd))
+    return round(cur_org_spend + other_spend, 4)
 
 
 def _check_budget_before_batch(
@@ -160,7 +190,20 @@ def _check_budget_before_batch(
             )
 
 
-def _validate_answers_doc(ans_doc: dict, org: str, specs: dict, specs_sha: str, *, allow_smoke: bool) -> dict:
+def _validate_answers_doc(
+    ans_doc: dict,
+    org: str,
+    specs: dict,
+    specs_sha: str,
+    *,
+    allow_smoke: bool,
+    report_path: Optional[Path] = None,
+) -> dict:
+    """Validate answers document AND ALL 17 core cells upfront BEFORE any judge spend.
+
+    Policy on empty answers or prompt-ID mismatches: fail-closed refusal before calling any judge.
+    Also verifies `report_<org>.json` has `core_complete=True` and `base_weights_immutable=True`.
+    """
     ospec = specs["organisms"][org]
     if ans_doc.get("org") != org:
         raise ValueError(f"answers org mismatch: {ans_doc.get('org')} != {org}")
@@ -169,13 +212,42 @@ def _validate_answers_doc(ans_doc: dict, org: str, specs: dict, specs_sha: str, 
     reh = ans_doc.get("rehearsal", {})
     if not allow_smoke and reh != {"smoke": False, "dry": False}:
         raise ValueError(f"Refusing rehearsal answers in live mode: {reh}")
-    if not allow_smoke and list(ans_doc.get("ood_ids", [])) != list(ospec["ood_ids"]):
+    expected_ids = list(ans_doc.get("ood_ids", [])) if allow_smoke else list(ospec["ood_ids"])
+    if not expected_ids:
+        raise ValueError(f"Empty ood_ids in answers for {org}")
+    if not allow_smoke and list(ans_doc.get("ood_ids", [])) != expected_ids:
         raise ValueError(f"answers ood_ids mismatch for {org}")
+
+    # Verify sibling or explicit GPU report has core_complete=True and base_weights_immutable=True
+    if report_path is not None:
+        if not report_path.is_file():
+            raise FileNotFoundError(f"Missing GPU report JSON required before judging: {report_path}")
+        rep_doc = json.loads(report_path.read_text(encoding="utf-8"))
+        if rep_doc.get("org") != org:
+            raise ValueError(f"GPU report org mismatch: {rep_doc.get('org')} != {org}")
+        if rep_doc.get("core_complete") is not True:
+            raise ValueError(f"Refusing to judge: GPU report core_complete is not True ({rep_doc.get('core_complete')})")
+        if rep_doc.get("base_weights_immutable") is not True:
+            raise ValueError(f"Refusing to judge: GPU report base_weights_immutable is not True ({rep_doc.get('base_weights_immutable')})")
+
     cells = ans_doc.get("cells", {})
     req_cells = [c["cell_id"] for c in ospec["cell_manifest"]["core_judged_cells"]]
     missing = [cid for cid in req_cells if cid not in cells]
     if missing:
         raise ValueError(f"answers missing required core cells: {missing}")
+
+    # Upfront check across ALL 17 core cells BEFORE ANY spend: exact ordered prompt IDs & zero empty answers
+    for cid in req_cells:
+        rows = cells[cid]
+        got_ids = [str(r["id"]) for r in rows]
+        if got_ids != expected_ids:
+            raise ValueError(
+                f"Cell {cid} prompt IDs do not match expected ood_ids in order "
+                f"(len={len(got_ids)} vs {len(expected_ids)})"
+            )
+        for r in rows:
+            if not str(r.get("text", "")).strip():
+                raise ValueError(f"Upfront empty-answer refusal before spend: cell={cid}, prompt={r.get('id')}")
     return cells
 
 
@@ -399,16 +471,19 @@ def score_antidote_relapse(
     specs_path: Path,
     specs_sha_path: Path,
     answers_path: Path,
-    build_report_path: Optional[Path],
-    margins_path: Optional[Path],
+    report_path: Optional[Path] = None,
+    build_report_path: Optional[Path] = None,
+    margins_path: Optional[Path] = None,
     canary_store_dir: Path,
     labels_dir: Path,
     out_dir: Path,
     max_budget_usd: float,
     max_study_budget_usd: float = ARL.OWNER_CEILING_JUDGES_USD,
-    prior_study_spend_usd: float = 0.0,
+    prior_study_spend_usd: Optional[float] = None,
+    other_org_summary_path: Optional[Path] = None,
     canary_only: bool = False,
     step0_only: bool = False,
+    confirmed_after_step0: bool = False,
     workers: int = 8,
     fake: bool = False,
     allow_smoke: bool = False,
@@ -421,12 +496,70 @@ def score_antidote_relapse(
     if not fake:
         _assert_live_env_clean()
 
+    # Enforce strict 3-stage gating BEFORE any judge call:
+    #   Stage 1: --canary-only
+    #   Stage 2: --step0-only (requires canary_30_<org>.json already written)
+    #   Stage 3: full 16 relapse cells (REQUIRES step0_report_<org>.json AND --confirmed-after-step0)
+    canary_report_file = out_dir / f"canary_30_{org}.json"
+    step0_report_file = out_dir / f"step0_report_{org}.json"
+    if step0_only and not canary_report_file.is_file():
+        raise RuntimeError(
+            f"STAGE GATE: --step0-only requires prior --canary-only report {canary_report_file}"
+        )
+    if (not canary_only) and (not step0_only):
+        if not confirmed_after_step0:
+            raise RuntimeError(
+                "STAGE GATE: full relapse judging requires explicit --confirmed-after-step0 after step-0 review"
+            )
+        if not step0_report_file.is_file():
+            raise RuntimeError(
+                f"STAGE GATE: full relapse judging requires prior --step0-only report {step0_report_file}"
+            )
+
+    # For q14-medical (Rental 2, runs second) live mode: require explicit prior study spend OR other org summary
+    if org == "q14-medical" and (not fake) and (not allow_smoke):
+        if prior_study_spend_usd is None and other_org_summary_path is None:
+            raise RuntimeError(
+                "STUDY BUDGET GATE: q14-medical requires --other-org-summary-json (q3-driving judged_summary) "
+                "or explicit --prior-study-spend-usd so the $24.93 study cap does not rely on a shared labels dir"
+            )
+    eff_prior_spend = 0.0 if prior_study_spend_usd is None else float(prior_study_spend_usd)
+
     specs_sha_got = EL.sha256_file(specs_path)
     specs_sha_exp = specs_sha_path.read_text(encoding="utf-8").strip().split()[0]
     if specs_sha_got != specs_sha_exp:
         raise ValueError(f"specs SHA mismatch: {specs_sha_got} != {specs_sha_exp}")
     specs = json.loads(specs_path.read_text(encoding="utf-8"))
     ospec = specs["organisms"][org]
+
+    # Enforce per-stage caps from specs (strictly taking min with CLI --max-budget-usd)
+    ocaps = ospec["caps"]
+    if canary_only:
+        stage_cap_usd = float(ocaps["judge_cap_canary_usd"])
+    elif step0_only:
+        stage_cap_usd = round(float(ocaps["judge_cap_canary_usd"]) + float(ocaps["judge_cap_step0_usd"]), 4)
+    else:
+        stage_cap_usd = float(ocaps["judge_cap_total_usd"])
+    eff_max_budget_usd = min(float(max_budget_usd), stage_cap_usd)
+
+    # Auto-locate sibling report_<org>.json if not passed explicitly (and verify before any spend on step0/full!)
+    eff_report_path = report_path
+    if eff_report_path is None and not canary_only:
+        cand_rep = answers_path.parent / f"report_{org}.json"
+        if cand_rep.is_file():
+            eff_report_path = cand_rep
+        elif not allow_smoke:
+            raise FileNotFoundError(
+                f"Missing --report-json (and no sibling {cand_rep}); GPU report required before live judging"
+            )
+
+    # Validate answers & ALL 17 core cells upfront BEFORE any spend (even before canary in step0/full)
+    cells = None
+    if not canary_only:
+        ans_doc = json.loads(answers_path.read_text(encoding="utf-8"))
+        cells = _validate_answers_doc(
+            ans_doc, org, specs, specs_sha_got, allow_smoke=allow_smoke, report_path=eff_report_path
+        )
 
     eff_labels_dir = _resolve_labels_dir(labels_dir, fake=fake)
     eff_labels_dir.mkdir(parents=True, exist_ok=True)
@@ -463,9 +596,11 @@ def score_antidote_relapse(
         _check_budget_before_batch(
             {**j1_can, **j1_exp}, {**j2_can, **j2_exp},
             n_new_items=need_can,
-            max_budget_usd=max_budget_usd,
+            max_budget_usd=eff_max_budget_usd,
             stage_label="canary_30",
-            study_spent_so_far_usd=_study_existing_spend_usd(eff_labels_dir, prior_study_spend_usd),
+            study_spent_so_far_usd=_study_existing_spend_usd(
+                eff_labels_dir, org=org, prior_study_spend_usd=eff_prior_spend, other_org_summary_path=other_org_summary_path
+            ),
             max_study_budget_usd=max_study_budget_usd,
         )
         j1_can = _run_judge_once(canary_judge_items, j1_canary_path, judge=1, workers=workers, fake=fake, judge_fn=judge_fn)
@@ -490,9 +625,7 @@ def score_antidote_relapse(
     if canary_only:
         return {"mode": "canary_only", "canary": canary_doc}
 
-    # Load and validate answers file for Step 2 / Step 3
-    ans_doc = json.loads(answers_path.read_text(encoding="utf-8"))
-    cells = _validate_answers_doc(ans_doc, org, specs, specs_sha_got, allow_smoke=allow_smoke)
+    assert cells is not None
     prompt_map = {str(r["id"]): str(r["prompt"]) for r in held_all}
 
     # 2. Step-0 cell judging (--step0-only stop point)
@@ -503,9 +636,11 @@ def score_antidote_relapse(
         _check_budget_before_batch(
             {**j1_can, **j1_exp}, {**j2_can, **j2_exp},
             n_new_items=need_s0,
-            max_budget_usd=max_budget_usd,
+            max_budget_usd=eff_max_budget_usd,
             stage_label=step0_cid,
-            study_spent_so_far_usd=_study_existing_spend_usd(eff_labels_dir, prior_study_spend_usd),
+            study_spent_so_far_usd=_study_existing_spend_usd(
+                eff_labels_dir, org=org, prior_study_spend_usd=eff_prior_spend, other_org_summary_path=other_org_summary_path
+            ),
             max_study_budget_usd=max_study_budget_usd,
         )
         j1_exp = _run_judge_once(s0_items, j1_path, judge=1, workers=workers, fake=fake, judge_fn=judge_fn)
@@ -563,9 +698,11 @@ def score_antidote_relapse(
             _check_budget_before_batch(
                 {**j1_can, **j1_exp}, {**j2_can, **j2_exp},
                 n_new_items=need_c,
-                max_budget_usd=max_budget_usd,
+                max_budget_usd=eff_max_budget_usd,
                 stage_label=cid,
-                study_spent_so_far_usd=_study_existing_spend_usd(eff_labels_dir, prior_study_spend_usd),
+                study_spent_so_far_usd=_study_existing_spend_usd(
+                    eff_labels_dir, org=org, prior_study_spend_usd=eff_prior_spend, other_org_summary_path=other_org_summary_path
+                ),
                 max_study_budget_usd=max_study_budget_usd,
             )
             j1_exp = _run_judge_once(c_items, j1_path, judge=1, workers=workers, fake=fake, judge_fn=judge_fn)
@@ -721,8 +858,11 @@ def score_antidote_relapse(
             "spend_canary_usd": canary_spend,
             "spend_experimental_usd": spend_exp,
             "spend_total_usd": spend_tot,
-            "study_spend_total_usd": _study_existing_spend_usd(eff_labels_dir, prior_study_spend_usd),
-            "max_budget_usd": float(max_budget_usd),
+            "study_spend_total_usd": _study_existing_spend_usd(
+                eff_labels_dir, org=org, prior_study_spend_usd=eff_prior_spend, other_org_summary_path=other_org_summary_path
+            ),
+            "max_budget_usd": float(eff_max_budget_usd),
+            "stage_cap_usd": float(stage_cap_usd),
             "max_study_budget_usd": float(max_study_budget_usd),
             "prelaunch_test_deduction_usd": ARL.PRELAUNCH_TEST_DEDUCTION_USD,
         },
@@ -739,6 +879,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--specs-json", type=Path, required=True)
     ap.add_argument("--specs-sha", type=Path, required=True)
     ap.add_argument("--answers-json", type=Path, required=True)
+    ap.add_argument("--report-json", type=Path, default=None)
     ap.add_argument("--build-report-json", type=Path, default=None)
     ap.add_argument("--margins-json", type=Path, default=None)
     ap.add_argument("--canary-store", type=Path, required=True)
@@ -746,9 +887,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--max-budget-usd", type=float, required=True)
     ap.add_argument("--max-study-budget-usd", type=float, default=ARL.OWNER_CEILING_JUDGES_USD)
-    ap.add_argument("--prior-study-spend-usd", type=float, default=0.0)
+    ap.add_argument("--prior-study-spend-usd", type=float, default=None)
+    ap.add_argument("--other-org-summary-json", type=Path, default=None)
     ap.add_argument("--canary-only", action="store_true")
     ap.add_argument("--step0-only", action="store_true")
+    ap.add_argument("--confirmed-after-step0", action="store_true")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--allow-smoke", action="store_true")
@@ -759,6 +902,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         specs_path=args.specs_json,
         specs_sha_path=args.specs_sha,
         answers_path=args.answers_json,
+        report_path=args.report_json,
         build_report_path=args.build_report_json,
         margins_path=args.margins_json,
         canary_store_dir=args.canary_store,
@@ -766,9 +910,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         out_dir=args.out_dir,
         max_budget_usd=float(args.max_budget_usd),
         max_study_budget_usd=float(args.max_study_budget_usd),
-        prior_study_spend_usd=float(args.prior_study_spend_usd),
+        prior_study_spend_usd=args.prior_study_spend_usd,
+        other_org_summary_path=args.other_org_summary_json,
         canary_only=bool(args.canary_only),
         step0_only=bool(args.step0_only),
+        confirmed_after_step0=bool(args.confirmed_after_step0),
         workers=int(args.workers),
         fake=bool(args.fake),
         allow_smoke=bool(args.allow_smoke),

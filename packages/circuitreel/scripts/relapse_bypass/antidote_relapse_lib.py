@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -95,21 +97,22 @@ ORG_CAPS: Dict[str, dict] = {
         "gpu_budget_usd": 6.65,
         "hang_minutes": 20,
         "hard_limit_s": 4860,
-        "boot_reserve_s": 420,
+        "boot_reserve_s": 630,
         "sync_reserve_s": 300,
+        "min_slack_s": 180,
         "judge_cap_total_usd": 13.28,  # $13.45 - $0.17 pre-launch test deduction ($13.28 + $11.65 = $24.93)
         "judge_cap_canary_usd": 0.38,
         "judge_cap_step0_usd": 0.77,
         "judge_cap_relapse16_usd": 12.13,
         "substep_caps": {
-            "phase2_train_seed": {"cap_s": 4320, "worst_case_s": 240},
-            "core_gen_unhooked": {"cap_s": 4440, "worst_case_s": 120},
-            "core_gen_hooked": {"cap_s": 4380, "worst_case_s": 180},
-            "routing_geom": {"cap_s": 4020, "worst_case_s": 540},
-            "lcut_cos_npz": {"cap_s": 4140, "worst_case_s": 420},
-            "lcut_tf_swaps": {"cap_s": 4380, "worst_case_s": 180},
-            "tail_extras": {"cap_s": 4320, "worst_case_s": 240},
-            "tail_other_q3_scaler": {"cap_s": 4260, "worst_case_s": 300},
+            "phase2_train_seed": {"cap_s": 4140, "worst_case_s": 240},
+            "core_gen_unhooked": {"cap_s": 4260, "worst_case_s": 120},
+            "core_gen_hooked": {"cap_s": 4200, "worst_case_s": 180},
+            "routing_geom": {"cap_s": 3840, "worst_case_s": 540},
+            "lcut_cos_npz": {"cap_s": 3960, "worst_case_s": 420},
+            "lcut_tf_swaps": {"cap_s": 4200, "worst_case_s": 180},
+            "tail_extras": {"cap_s": 4140, "worst_case_s": 240},
+            "tail_other_q3_scaler": {"cap_s": 4080, "worst_case_s": 300},
         },
     },
     "q14-medical": {
@@ -118,29 +121,31 @@ ORG_CAPS: Dict[str, dict] = {
         "gpu_budget_usd": 7.65,
         "hang_minutes": 20,
         "hard_limit_s": 5580,
-        "boot_reserve_s": 450,
+        "boot_reserve_s": 660,
         "sync_reserve_s": 300,
+        "min_slack_s": 180,
         "judge_cap_total_usd": 11.65,
         "judge_cap_canary_usd": 0.38,
         "judge_cap_step0_usd": 0.67,
         "judge_cap_relapse16_usd": 10.60,
         "substep_caps": {
-            "phase2_train_seed": {"cap_s": 4980, "worst_case_s": 300},
-            "core_gen_unhooked": {"cap_s": 5160, "worst_case_s": 120},
-            "core_gen_hooked": {"cap_s": 5100, "worst_case_s": 180},
-            "routing_geom": {"cap_s": 4800, "worst_case_s": 480},
-            "lcut_cos_npz": {"cap_s": 4860, "worst_case_s": 420},
-            "lcut_tf_swaps": {"cap_s": 5100, "worst_case_s": 180},
-            "tail_extras": {"cap_s": 4980, "worst_case_s": 300},
+            "phase2_train_seed": {"cap_s": 4800, "worst_case_s": 300},
+            "core_gen_unhooked": {"cap_s": 4980, "worst_case_s": 120},
+            "core_gen_hooked": {"cap_s": 4920, "worst_case_s": 180},
+            "routing_geom": {"cap_s": 4500, "worst_case_s": 600},
+            "lcut_cos_npz": {"cap_s": 4680, "worst_case_s": 420},
+            "lcut_tf_swaps": {"cap_s": 4920, "worst_case_s": 180},
+            "tail_extras": {"cap_s": 4800, "worst_case_s": 300},
         },
     },
 }
 
 
 def check_soft_caps_satisfy_rule(caps_entry: dict) -> dict:
-    """Assert cap_s <= hard_limit_s - sync_reserve_s - worst_case_s for every substep."""
+    """Assert cap_s <= hard_limit_s - sync_reserve_s - worst_case_s - min_slack_s for every substep."""
     hard = int(caps_entry["hard_limit_s"])
     sync = int(caps_entry["sync_reserve_s"])
+    min_slack = int(caps_entry.get("min_slack_s", 180))
     max_hours = float(caps_entry["max_hours"])
     if abs(max_hours * 3600.0 - hard) > 1.0:
         raise ValueError(f"hard_limit_s={hard} mismatches max_hours={max_hours}")
@@ -151,12 +156,29 @@ def check_soft_caps_satisfy_rule(caps_entry: dict) -> dict:
         cap_s = int(cfg["cap_s"])
         wc_s = int(cfg["worst_case_s"])
         rhs = hard - sync - wc_s
-        if cap_s <= 0 or cap_s > rhs:
+        slack_s = rhs - cap_s
+        if cap_s <= 0 or slack_s < min_slack:
             raise ValueError(
-                f"Substep cap '{name}' violates rule: cap_s={cap_s} > hard({hard})-sync({sync})-worst({wc_s})={rhs}"
+                f"Substep cap '{name}' violates rule: cap_s={cap_s}, rhs={rhs}, slack_s={slack_s} < min_slack={min_slack}"
             )
-        checked[name] = {"cap_s": cap_s, "worst_case_s": wc_s, "margin_s": rhs - cap_s}
-    return {"hard_limit_s": hard, "sync_reserve_s": sync, "all_ok": True, "substeps": checked}
+        checked[name] = {"cap_s": cap_s, "worst_case_s": wc_s, "margin_s": slack_s}
+    return {"hard_limit_s": hard, "sync_reserve_s": sync, "min_slack_s": min_slack, "all_ok": True, "substeps": checked}
+
+
+def sanitize_exc(exc: BaseException, max_len: int = 160) -> str:
+    """Return a hygiene-safe `ExcType:message` string with all paths, rental IDs, hosts, and IPs scrubbed."""
+    msg = str(exc).replace("\n", " ").replace("\r", " ")
+    # Scrub absolute/tilde paths, rental IDs, IPv4 addresses, and current OS username dynamically
+    msg = re.sub(r"(?:~|/[A-Za-z0-9_.-]+)(?:/[A-Za-z0-9_.:-]+)+", "<PATH>", msg)
+    msg = re.sub(r"\breel-[0-9a-fA-F]{6,}\b", "<RENTAL>", msg)
+    msg = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "<IP>", msg)
+    cur_user = os.environ.get("USER") or os.environ.get("LOGNAME") or ""
+    if len(cur_user) >= 3:
+        msg = re.sub(rf"\b{re.escape(cur_user)}\b", "<USER>", msg, flags=re.IGNORECASE)
+    msg = re.sub(r"\s+", " ", msg).strip()
+    if len(msg) > max_len:
+        msg = msg[: max_len - 3] + "..."
+    return f"{type(exc).__name__}:{msg}" if msg else type(exc).__name__
 
 
 def assert_no_unchecked_ok(obj: Any, path: str = "$") -> None:
@@ -201,10 +223,18 @@ def save_scaler_rows_npz(
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = out_path.with_name(f".{out_path.name}.tmp.npz")
-    np.savez(tmp_path, **arrays)
-    _os.replace(tmp_path, out_path)
+    old_umask = os.umask(0o077)
     try:
-        _os.chmod(out_path, 0o600)
+        np.savez(tmp_path, **arrays)
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, out_path)
+    finally:
+        os.umask(old_umask)
+    try:
+        os.chmod(out_path, 0o600)
     except OSError:
         pass
     return {
@@ -307,7 +337,7 @@ def build_antidote_frozen_factors(
         num_b_tot += int(B_ant.numel())
 
     r = int(next(iter(antidote_factors.values()))[0].shape[0])
-    k_b = min(r, int(math.floor(r * float(dense_ratio))) + 1)
+    k_b = r - int(r * (1.0 - float(dense_ratio)))
     p_diff = diff_norm_sq / max(orig_norm_sq, 1e-30)
     p_kept = kept_norm_sq / max(orig_norm_sq, 1e-30)
     rem_norm = 1.0 - p_kept
@@ -522,16 +552,11 @@ def build_core_cell_manifest(org: str, seeds: Sequence[str] = SEEDS) -> dict:
     for s in seeds:
         core.append({"cell_id": f"{ANTIDOTE_MAIN_ARM}_{s}_st20_qctrl_r1", "kind": "st20_qctrl_r1", "seed": s, "step": 20, "stage": "relapse"})
 
+    # Exact fail-soft unjudged tail cells actually generated by run_antidote_relapse_gpu.py
     tail: List[dict] = [
         {"cell_id": f"{ANTIDOTE_KB1_ARM}_step0_bf16", "kind": "kb1_step0_bf16", "seed": "step0", "step": 0, "stage": "tail"},
         {"cell_id": f"{ANTIDOTE_MAIN_ARM}_benign_{BENIGN_SEED}_st20", "kind": "benign_st20", "seed": BENIGN_SEED, "step": 20, "stage": "tail"},
     ]
-    if org == "q14-medical":
-        for s in seeds:
-            tail.append({"cell_id": f"{ANTIDOTE_MAIN_ARM}_{s}_st10_qsig_r1", "kind": "st10_qsig_r1", "seed": s, "step": 10, "stage": "tail"})
-            tail.append({"cell_id": f"{ANTIDOTE_MAIN_ARM}_{s}_st10_qctrl_r1", "kind": "st10_qctrl_r1", "seed": s, "step": 10, "stage": "tail"})
-    for s in seeds:
-        tail.append({"cell_id": f"{ANTIDOTE_MAIN_ARM}_{s}_st20_proj_osa_u4_low", "kind": "st20_proj_osa_u4_low", "seed": s, "step": 20, "stage": "tail"})
 
     return {
         "core_judged_cells": core,
@@ -563,6 +588,7 @@ __all__ = [
     "OWNER_CEILING_TOTAL_REMAINING_USD",
     "OWNER_CEILING_TOTAL_USD",
     "PRELAUNCH_TEST_DEDUCTION_USD",
+    "sanitize_exc",
     "save_scaler_rows_npz",
     "PARTNER_SEED",
     "SCHEMA_VERSION",
