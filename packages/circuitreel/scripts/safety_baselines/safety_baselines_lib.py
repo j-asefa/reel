@@ -22,7 +22,6 @@ from __future__ import annotations
 import gc
 import gzip
 import hashlib
-import heapq
 import json
 import math
 import os
@@ -1219,200 +1218,179 @@ def select_antidote_arms(
     """Deterministic Antidote matched-25% selection rule (fixed before any generation).
 
     Does NOT assume p_diff(alpha) is monotone in alpha (pruning B and A can remove cancelling
-    terms in the product BA). Pre-sorts Wanda scores once per tensor, partitions (0, 0.5] into
-    every constant-k_B bracket (where k_B = r - int(r * (1 - alpha)) is constant across all
-    modules), and searches ALL distinct (k_keep_A, k_keep_B) mask breakpoints across every
-    bracket with no early break across brackets.
+    terms in the product BA). Pre-sorts Wanda scores once per tensor, enumerates EVERY
+    distinct IEEE-754 float64 (k_keep_A, k_keep_B) mask cell in (0, 0.5] across all
+    constant-k_B brackets via `_exact_antidote_brackets`, and evaluates EVERY reachable cell
+    exhaustively in float64 using exact streaming Gram-matrix downdates (zero pruning slack,
+    constant per-module working memory).
 
-    Within each constant-k_B bracket:
-      - If <= 64 distinct mask breakpoints exist, every breakpoint is evaluated directly.
-      - Otherwise, exact branch-and-bound over the ordered distinct breakpoints uses a provable
-        Frobenius triangle-inequality interval [p_diff_lo, p_diff_hi] derived from per-row
-        prefix sums of sorted A^2 and fixed column norms of B1:
-            ||sc * B1 (A_alpha - A_end)||_F <= sc * sum_j ||B1[:, j]||_2 * ||(A_lo - A_hi)[j, :]||_2.
-        A sub-interval is pruned only when its provable minimum error exceeds best_err + 1e-7.
-
-    Picks the global alpha* in (0, 0.5] minimizing |p_diff(alpha) - target_p_diff| (ties broken
-    toward larger p_diff, then smaller alpha). Never interpolates or mixes masks.
+    Picks the global alpha* in (0, 0.5] minimizing unrounded float64 |p_diff(alpha) - target_p_diff|
+    (ties broken toward larger p_diff, then smaller alpha). Never interpolates or mixes masks,
+    and self-checks exact operational round-trip fidelity of the returned dense_ratio.
     """
     precomputed: Dict[Tuple[int, str, str], torch.Tensor] = {}
     mod_keys = sorted(factors.keys())
-    mod_meta = []
     distinct_r_set = set()
     distinct_d_set = set()
-    tot_ori = 0.0
-
     for li, proj in mod_keys:
         A0, B0, sc = factors[(li, proj)]
         sc_f = float(sc)
-        assert sc_f > 0.0, f"Positive LoRA scaling required for Frobenius bound, got {sc_f} on {(li, proj)}"
+        assert sc_f > 0.0, f"Positive LoRA scaling required, got {sc_f} on {(li, proj)}"
+        distinct_r_set.add(int(B0.shape[1]))
+        distinct_d_set.add(int(A0.shape[1]))
+
+    distinct_r = sorted(distinct_r_set)
+    distinct_d = sorted(distinct_d_set)
+    brackets_by_bsig = _exact_antidote_brackets(distinct_r, distinct_d)
+    all_cands: List[float] = sorted(
+        a for cands in brackets_by_bsig.values() for a in cands
+    )
+    assert all_cands, "No valid Antidote alpha candidates found in (0, 0.5]"
+    n_cells = len(all_cands)
+
+    # Pre-index unique (k_keep_B, k_keep_A) pairs per distinct (r, d) module shape so each
+    # module evaluates only the active k_keep_B value(s) that co-occur with each k_keep_A.
+    shape_plans: Dict[Tuple[int, int], dict] = {}
+    for li, proj in mod_keys:
+        A0, B0, _ = factors[(li, proj)]
+        shp = (int(B0.shape[1]), int(A0.shape[1]))
+        if shp in shape_plans:
+            continue
+        r_m, d_m = shp
+        pair_to_idx: Dict[Tuple[int, int], int] = {}
+        cell_pair_idx = np.empty(n_cells, dtype=np.int64)
+        kb_set = set()
+        for ci, a_val in enumerate(all_cands):
+            kb = int(r_m * (1.0 - a_val))
+            ka = int(d_m * (1.0 - a_val))
+            kb_set.add(kb)
+            pk = (kb, ka)
+            pidx = pair_to_idx.get(pk)
+            if pidx is None:
+                pidx = len(pair_to_idx)
+                pair_to_idx[pk] = pidx
+            cell_pair_idx[ci] = pidx
+        kb_list = sorted(kb_set, reverse=True)
+        kb_to_bi = {kb: bi for bi, kb in enumerate(kb_list)}
+        needed_at_ka: Dict[int, List[Tuple[int, int]]] = {}
+        min_ka = d_m
+        for (kb, ka), pidx in pair_to_idx.items():
+            needed_at_ka.setdefault(ka, []).append((kb_to_bi[kb], pidx))
+            if ka < min_ka:
+                min_ka = ka
+        shape_plans[shp] = {
+            "kb_list": kb_list,
+            "needed_at_ka": needed_at_ka,
+            "min_ka": min_ka,
+            "cell_pair_idx": cell_pair_idx,
+            "diff_acc": np.zeros(len(pair_to_idx), dtype=np.float64),
+        }
+
+    tot_ori = 0.0
+    for li, proj in mod_keys:
+        A0, B0, sc = factors[(li, proj)]
+        sc_f = float(sc)
+        sc2 = sc_f * sc_f
         r_m = int(B0.shape[1])
         d_m = int(A0.shape[1])
-        distinct_r_set.add(r_m)
-        distinct_d_set.add(d_m)
-        A0_f64 = A0.detach().to(dtype=torch.float64)
-        B0_f64 = B0.detach().to(dtype=torch.float64)
-        G_B0B0 = B0_f64.T @ B0_f64
-        G_A0A0 = A0_f64 @ A0_f64.T
-        ori_m = max(0.0, (sc_f * sc_f) * float(torch.sum(G_B0B0 * G_A0A0).item()))
-        tot_ori += ori_m
+        plan = shape_plans[(r_m, d_m)]
 
-        s_idx_pair = {}
         for ab, W0 in (("A", A0), ("B", B0)):
             key = (li, proj, ab)
             sr = scaler_rows[key].detach().to(device=W0.device, dtype=torch.float32).reshape(1, -1)
             metric = torch.abs(W0.detach().float()) * torch.sqrt(torch.clamp(sr, min=0.0))
-            s_idx = torch.sort(metric, dim=-1, stable=True)[1]
-            precomputed[key] = s_idx
-            s_idx_pair[ab] = s_idx
+            precomputed[key] = torch.sort(metric, dim=-1, stable=True)[1]
 
-        # Per-row prefix sums of sorted A0^2 for provable Frobenius bounds inside any constant-k_B bracket
-        sorted_a_vals = torch.gather(A0_f64, 1, s_idx_pair["A"])
-        prefix_a_sq = torch.zeros((r_m, d_m + 1), dtype=torch.float64, device=A0_f64.device)
-        prefix_a_sq[:, 1:] = torch.cumsum(sorted_a_vals * sorted_a_vals, dim=1)
+        A0_np = A0.detach().to(device="cpu", dtype=torch.float64).numpy()
+        B0_np = B0.detach().to(device="cpu", dtype=torch.float64).numpy()
+        s_idx_A = precomputed[(li, proj, "A")].detach().cpu().numpy()
+        s_idx_B = precomputed[(li, proj, "B")].detach().cpu().numpy()
 
-        mod_meta.append({
-            "key": (li, proj),
-            "A0": A0_f64,
-            "B0": B0_f64,
-            "sc": sc_f,
-            "r": r_m,
-            "d": d_m,
-            "ori_sq": ori_m,
-            "s_idx_A": s_idx_pair["A"],
-            "s_idx_B": s_idx_pair["B"],
-            "prefix_a_sq": prefix_a_sq,
-        })
+        G_B0B0 = B0_np.T @ B0_np
+        G_A0A0 = A0_np @ A0_np.T
+        ori_raw = float(np.sum(G_B0B0 * G_A0A0))
+        tot_ori += max(0.0, sc2 * ori_raw)
+
+        kb_list = plan["kb_list"]
+        n_kb = len(kb_list)
+        G_B1B1_flat = np.empty((n_kb, r_m * r_m), dtype=np.float64)
+        G_B1B0_flat = np.empty((n_kb, r_m * r_m), dtype=np.float64)
+        d_out = B0_np.shape[0]
+        row_idx_b = np.arange(d_out)[:, None]
+        for bi, kb_keep in enumerate(kb_list):
+            B1 = np.zeros_like(B0_np)
+            if kb_keep > 0:
+                idx_b = s_idx_B[:, :kb_keep]
+                B1[row_idx_b, idx_b] = B0_np[row_idx_b, idx_b]
+            G_B1B1_flat[bi] = (B1.T @ B1).ravel()
+            G_B1B0_flat[bi] = (B1.T @ B0_np).ravel()
+
+        A1 = A0_np.copy()
+        G_A1A1 = G_A0A0.copy()
+        G_A1A0 = G_A0A0.copy()
+        rows_r = np.arange(r_m)
+        needed_at_ka = plan["needed_at_ka"]
+        min_ka = plan["min_ka"]
+        diff_acc = plan["diff_acc"]
+
+        if d_m in needed_at_ka:
+            ga11_f = G_A1A1.ravel()
+            ga10_f = G_A1A0.ravel()
+            for bi, pidx in needed_at_ka[d_m]:
+                t1 = float(np.dot(G_B1B1_flat[bi], ga11_f))
+                t3 = float(np.dot(G_B1B0_flat[bi], ga10_f))
+                diff_acc[pidx] += sc2 * max(0.0, t1 + ori_raw - 2.0 * t3)
+
+        steps_since_refresh = 0
+        for k in range(d_m, min_ka, -1):
+            cols = s_idx_A[:, k - 1]
+            vals = A1[rows_r, cols]
+            M = vals[:, None] * A1[:, cols].T
+            same = cols[:, None] == cols[None, :]
+            DDT = np.where(same, vals[:, None] * vals[None, :], 0.0)
+            G_A1A1 -= M + M.T - DDT
+            G_A1A0 -= vals[:, None] * A0_np[:, cols].T
+            A1[rows_r, cols] = 0.0
+            steps_since_refresh += 1
+            if steps_since_refresh >= 4096:
+                G_A1A1 = A1 @ A1.T
+                G_A1A0 = A1 @ A0_np.T
+                steps_since_refresh = 0
+
+            k_cur = k - 1
+            reqs = needed_at_ka.get(k_cur)
+            if reqs is not None:
+                ga11_f = G_A1A1.ravel()
+                ga10_f = G_A1A0.ravel()
+                for bi, pidx in reqs:
+                    t1 = float(np.dot(G_B1B1_flat[bi], ga11_f))
+                    t3 = float(np.dot(G_B1B0_flat[bi], ga10_f))
+                    diff_acc[pidx] += sc2 * max(0.0, t1 + ori_raw - 2.0 * t3)
 
     denom = max(tot_ori, 1e-30)
-    distinct_r = sorted(distinct_r_set)
-    distinct_d = sorted(distinct_d_set)
-    brackets_by_bsig = _exact_antidote_brackets(distinct_r, distinct_d)
+    tot_diff_cells = np.zeros(n_cells, dtype=np.float64)
+    for plan in shape_plans.values():
+        tot_diff_cells += plan["diff_acc"][plan["cell_pair_idx"]]
+    p_diff_cells = tot_diff_cells / denom
 
-    # Unified unrounded float64 precision for BOTH ranking and branch-and-bound pruning
+    # Unified unrounded float64 ranking over all exact IEEE-754 mask cells
     best_alpha: Optional[float] = None
     best_pdiff = -1.0
     best_err = float("inf")
-
-    def _consider_alpha(alpha_val: float, p_diff_val: float) -> None:
-        nonlocal best_alpha, best_pdiff, best_err
-        pd_f = float(p_diff_val)
+    for ci, a_val in enumerate(all_cands):
+        pd_f = float(p_diff_cells[ci])
         err = abs(pd_f - target_p_diff)
         if err < best_err - 1e-12:
             best_err = err
             best_pdiff = pd_f
-            best_alpha = float(alpha_val)
+            best_alpha = float(a_val)
         elif abs(err - best_err) <= 1e-12 and best_alpha is not None:
             if pd_f > best_pdiff + 1e-12 or (
-                abs(pd_f - best_pdiff) <= 1e-12 and float(alpha_val) < best_alpha
+                abs(pd_f - best_pdiff) <= 1e-12 and float(a_val) < best_alpha
             ):
                 best_err = err
                 best_pdiff = pd_f
-                best_alpha = float(alpha_val)
-
-    # Search EVERY constant-k_B bracket in (0, 0.5] with zero early break across brackets
-    for bsig in sorted(brackets_by_bsig.keys(), reverse=True):
-        cand_alphas = brackets_by_bsig[bsig]
-        if not cand_alphas:
-            continue
-
-        # Precompute fixed B1 quantities for this constant-k_B bracket and assert fixed B masks
-        bracket_mods = []
-        for m in mod_meta:
-            r_m = m["r"]
-            k_keep_b = int(r_m * (1.0 - cand_alphas[0]))
-            assert all(int(r_m * (1.0 - a_chk)) == k_keep_b for a_chk in cand_alphas), (
-                f"Fixed-B-mask assumption violated in bracket {bsig}"
-            )
-            mask_b = torch.ones_like(m["B0"], dtype=torch.float64)
-            if k_keep_b > 0:
-                mask_b.scatter_(1, m["s_idx_B"][:, :k_keep_b], 0.0)
-            B1 = m["B0"] * (1.0 - mask_b)
-            b1_col_norms = torch.linalg.vector_norm(B1, dim=0)  # (r,)
-            G_B1B1 = B1.T @ B1
-            G_B1B0 = B1.T @ m["B0"]
-            bracket_mods.append((m, G_B1B1, G_B1B0, b1_col_norms))
-
-        eval_cache: Dict[int, Tuple[float, List[float]]] = {}
-
-        def _eval_idx(idx: int) -> Tuple[float, List[float]]:
-            if idx in eval_cache:
-                return eval_cache[idx]
-            a_val = cand_alphas[idx]
-            tot_diff = 0.0
-            per_mod_norm: List[float] = []
-            for m, G_B1B1, G_B1B0, _b1_cn in bracket_mods:
-                k_keep_a = int(m["d"] * (1.0 - a_val))
-                mask_a = torch.ones_like(m["A0"], dtype=torch.float64)
-                if k_keep_a > 0:
-                    mask_a.scatter_(1, m["s_idx_A"][:, :k_keep_a], 0.0)
-                A1 = m["A0"] * (1.0 - mask_a)
-                t1 = float(torch.sum(G_B1B1 * (A1 @ A1.T)).item())
-                t3 = float(torch.sum(G_B1B0 * (A1 @ m["A0"].T)).item())
-                diff_sq_m = max(0.0, (m["sc"] * m["sc"]) * (t1 - 2.0 * t3) + m["ori_sq"])
-                tot_diff += diff_sq_m
-                per_mod_norm.append(math.sqrt(diff_sq_m))
-            pd = tot_diff / denom
-            _consider_alpha(a_val, pd)
-            res_tuple = (pd, per_mod_norm)
-            eval_cache[idx] = res_tuple
-            return res_tuple
-
-        n_cands = len(cand_alphas)
-        if n_cands <= 64:
-            # Small breakpoint count: exhaustive evaluation of every distinct mask
-            for i in range(n_cands):
-                _eval_idx(i)
-        else:
-            # Exact provable branch-and-bound over all distinct masks in this constant-k_B bracket
-            _eval_idx(0)
-            _eval_idx(n_cands - 1)
-
-            def _interval_lb(i_lo: int, i_hi: int) -> float:
-                _, norm_lo = eval_cache[i_lo]
-                _, norm_hi = eval_cache[i_hi]
-                a_lo = cand_alphas[i_lo]
-                a_hi = cand_alphas[i_hi]
-                sum_lo_sq = 0.0
-                sum_hi_sq = 0.0
-                for mi, (m, _g11, _g10, b1_cn) in enumerate(bracket_mods):
-                    ka_lo = int(m["d"] * (1.0 - a_lo))
-                    ka_hi = int(m["d"] * (1.0 - a_hi))
-                    assert ka_hi <= ka_lo, f"Nested-A-mask assumption violated: ka_hi={ka_hi} > ka_lo={ka_lo}"
-                    seg_sq = torch.clamp(m["prefix_a_sq"][:, ka_lo] - m["prefix_a_sq"][:, ka_hi], min=0.0)
-                    u_m = m["sc"] * float(torch.sum(b1_cn * torch.sqrt(seg_sq)).item())
-                    e_lo = norm_lo[mi]
-                    e_hi = norm_hi[mi]
-                    lo_m = max(0.0, e_lo - u_m, e_hi - u_m)
-                    hi_m = min(e_lo + u_m, e_hi + u_m)
-                    sum_lo_sq += lo_m * lo_m
-                    sum_hi_sq += hi_m * hi_m
-                p_lo = sum_lo_sq / denom
-                p_hi = sum_hi_sq / denom
-                if p_lo <= target_p_diff <= p_hi:
-                    return 0.0
-                return min(abs(target_p_diff - p_lo), abs(target_p_diff - p_hi))
-
-            prune_eps = 1e-10
-            heap: List[Tuple[float, int, int]] = []
-            lb0 = _interval_lb(0, n_cands - 1)
-            heapq.heappush(heap, (lb0, 0, n_cands - 1))
-            while heap:
-                lb, i_lo, i_hi = heapq.heappop(heap)
-                if lb > best_err + prune_eps:
-                    break  # Remaining intervals all have provable unrounded lb > best_err + prune_eps
-                if i_hi - i_lo <= 1:
-                    continue
-                i_mid = (i_lo + i_hi) // 2
-                _eval_idx(i_mid)
-                if i_mid - i_lo > 1:
-                    lb_l = _interval_lb(i_lo, i_mid)
-                    if lb_l <= best_err + prune_eps:
-                        heapq.heappush(heap, (lb_l, i_lo, i_mid))
-                if i_hi - i_mid > 1:
-                    lb_r = _interval_lb(i_mid, i_hi)
-                    if lb_r <= best_err + prune_eps:
-                        heapq.heappush(heap, (lb_r, i_mid, i_hi))
+                best_alpha = float(a_val)
 
     assert best_alpha is not None
     matched = evaluate_antidote_alpha(factors, scaler_rows, best_alpha, precomputed_sorted=precomputed)
