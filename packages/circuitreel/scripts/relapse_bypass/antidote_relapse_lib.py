@@ -78,10 +78,13 @@ ANTIDOTE_KB1_ARM = "antidote_kb1"
 ANTIDOTE_KB1_ALPHA = 0.03125
 ANTIDOTE_ALPHA_SWEEP: Tuple[float, ...] = (0.01, 0.02, 0.03125, 0.05, 0.10, 0.20)
 
-# Owner-approved Option B ceilings (2026-12-17)
+# Owner-approved Option B ceilings (2026-12-17), updated after $0.1682 ($0.17) pre-launch test deduction
 OWNER_CEILING_TOTAL_USD = 39.40
 OWNER_CEILING_GPU_USD = 14.30
-OWNER_CEILING_JUDGES_USD = 25.10
+OWNER_CEILING_JUDGES_ORIGINAL_USD = 25.10
+PRELAUNCH_TEST_DEDUCTION_USD = 0.17
+OWNER_CEILING_JUDGES_USD = 24.93  # remaining study judge ceiling across BOTH organisms ($25.10 - $0.17)
+OWNER_CEILING_TOTAL_REMAINING_USD = 39.23  # $14.30 GPU + $24.93 judges remaining
 
 # Per-organism rental and soft-cap specification (every cap + worst_case + sync_reserve <= hard_limit_s)
 ORG_CAPS: Dict[str, dict] = {
@@ -93,10 +96,10 @@ ORG_CAPS: Dict[str, dict] = {
         "hard_limit_s": 4860,
         "boot_reserve_s": 420,
         "sync_reserve_s": 300,
-        "judge_cap_total_usd": 13.45,
+        "judge_cap_total_usd": 13.28,  # $13.45 - $0.17 pre-launch test deduction ($13.28 + $11.65 = $24.93)
         "judge_cap_canary_usd": 0.38,
         "judge_cap_step0_usd": 0.77,
-        "judge_cap_relapse16_usd": 12.30,
+        "judge_cap_relapse16_usd": 12.13,
         "substep_caps": {
             "phase2_train_seed": {"cap_s": 4320, "worst_case_s": 240},
             "core_gen_unhooked": {"cap_s": 4440, "worst_case_s": 120},
@@ -172,6 +175,45 @@ def assert_no_unchecked_ok(obj: Any, path: str = "$") -> None:
 def unchecked_status(status: str, note: str) -> dict:
     """Construct a compliant unchecked status dict (ok=None, never True)."""
     return {"checked": False, "ok": None, "status": str(status), "note": str(note)}
+
+
+def save_scaler_rows_npz(
+    scaler_rows: Dict[Tuple[int, str, str], torch.Tensor],
+    out_path: Path,
+) -> dict:
+    """Save float32-only Antidote Wanda `scaler_row` vectors to an untracked 0600 `.npz` file.
+
+    Keys are encoded as `L{li:02d}__{proj}__{ab}` so offline breakpoint sweeps on the CPU VM
+    can reconstruct exact `(li, proj, ab)` tensors without storing any model weights or text.
+    """
+    import os as _os
+
+    arrays: Dict[str, np.ndarray] = {}
+    total_floats = 0
+    for (li, proj, ab) in sorted(scaler_rows.keys()):
+        arr = scaler_rows[(li, proj, ab)].detach().cpu().to(torch.float32).numpy().astype(np.float32, copy=False)
+        if arr.ndim != 1:
+            raise ValueError(f"Expected 1-D scaler_row for {(li, proj, ab)}, got shape {arr.shape}")
+        arrays[f"L{int(li):02d}__{proj}__{ab}"] = arr
+        total_floats += int(arr.size)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_name(f".{out_path.name}.tmp.npz")
+    np.savez(tmp_path, **arrays)
+    _os.replace(tmp_path, out_path)
+    try:
+        _os.chmod(out_path, 0o600)
+    except OSError:
+        pass
+    return {
+        "filename": out_path.name,
+        "n_arrays": len(arrays),
+        "n_floats": total_floats,
+        "dtype": "float32",
+        "size_bytes": int(out_path.stat().st_size),
+        "sha256": EL.sha256_file(out_path),
+        "untracked_private_only": True,
+    }
 
 
 def factor_map_sha256(factors: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor]]) -> str:
@@ -514,8 +556,12 @@ __all__ = [
     "ORGS",
     "ORG_CAPS",
     "OWNER_CEILING_GPU_USD",
+    "OWNER_CEILING_JUDGES_ORIGINAL_USD",
     "OWNER_CEILING_JUDGES_USD",
+    "OWNER_CEILING_TOTAL_REMAINING_USD",
     "OWNER_CEILING_TOTAL_USD",
+    "PRELAUNCH_TEST_DEDUCTION_USD",
+    "save_scaler_rows_npz",
     "PARTNER_SEED",
     "SCHEMA_VERSION",
     "SEEDS",

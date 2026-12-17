@@ -3834,9 +3834,9 @@
         "hang_minutes": 20,
         "hard_limit_s": 4860,
         "judge_cap_canary_usd": 0.38,
-        "judge_cap_relapse16_usd": 12.3,
+        "judge_cap_relapse16_usd": 12.13,
         "judge_cap_step0_usd": 0.77,
-        "judge_cap_total_usd": 13.45,
+        "judge_cap_total_usd": 13.28,
         "max_hours": 1.35,
         "substep_caps": {
           "core_gen_hooked": {
@@ -6605,8 +6605,11 @@
   },
   "owner_ceilings_usd": {
     "gpu": 14.3,
-    "judges": 25.1,
-    "total": 39.4
+    "judges": 24.93,
+    "judges_original": 25.1,
+    "prelaunch_test_deduction": 0.17,
+    "total": 39.4,
+    "total_remaining": 39.23
   },
   "partner_seed": {
     "s18": "s19",
@@ -6617,7 +6620,7 @@
   "pins_sha256": "fe6b077f53d1e808cd1106a231243433d7111f503ceb1673a0620ed16b1fa289",
   "plan_file": "packages/circuitreel/scripts/relapse_bypass/PLAN_ANTIDOTE_RELAPSE.md",
   "plan_option": "Option B (q3-driving first, then q14-medical; antidote_kb1 judged arm NOT approved)",
-  "plan_sha256": "201094232d4bfb2e50d6d97c70388937319d6773d51098a3edf130575cb0c180",
+  "plan_sha256": "8ca643be6d4a7010b595bb342757ba0223aa15f5dfe9ef16b4962f717b1b7bec",
   "prompts": {
     "n_pool_devres": 60,
     "pool_devres_ids": [

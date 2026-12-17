@@ -129,13 +129,49 @@ def test_token_frobenius_cosine_and_qctrl() -> None:
         assert abs(float(torch.linalg.norm(q_ctrls[s]).item()) - 1.0) < 1e-5
 
 
-def test_cell_manifests() -> None:
+def test_cell_manifests_and_ceilings() -> None:
     for org in ARL.ORGS:
         m = ARL.build_core_cell_manifest(org, ARL.SEEDS)
         assert m["n_core_judged"] == 17
         assert m["n_step0_judged"] == 1
         assert m["n_relapse_judged"] == 16
         assert m["core_judged_cells"][0]["cell_id"] == f"{ARL.ANTIDOTE_MAIN_ARM}_step0_bf16"
+    # Verify $25.10 - $0.17 = $24.93 remaining judge ceiling across both organisms
+    j_sum = round(
+        ARL.ORG_CAPS["q3-driving"]["judge_cap_total_usd"]
+        + ARL.ORG_CAPS["q14-medical"]["judge_cap_total_usd"],
+        2,
+    )
+    assert j_sum == ARL.OWNER_CEILING_JUDGES_USD == 24.93
+    assert round(ARL.OWNER_CEILING_JUDGES_ORIGINAL_USD - ARL.PRELAUNCH_TEST_DEDUCTION_USD, 2) == 24.93
+
+
+def test_anchored_hook_zero_step0_distortion_and_scaler_rows_npz() -> None:
+    import tempfile
+
+    # Anchored shift-blocking hook h -> h - (h - h_step0) Q Q^T gives exact 0 distortion at step 0
+    rng = np.random.default_rng(17)
+    h_step0 = torch.tensor(rng.normal(size=(4, 10, 32)), dtype=torch.float32)
+    q = torch.tensor(rng.normal(size=(32, 1)), dtype=torch.float32)
+    q = q / torch.linalg.norm(q)
+    h_at_step0 = h_step0.clone()
+    h_hooked_step0 = h_at_step0 - ((h_at_step0 - h_step0) @ q) @ q.T
+    assert float((h_hooked_step0 - h_step0).abs().max().item()) == 0.0
+
+    # Float32-only scaler_rows .npz round-trip + mode 0600
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "scaler_rows_test.npz"
+        sr = {
+            (0, "q_proj", "A"): torch.tensor([1.0, 2.5, 3.0], dtype=torch.float64),
+            (0, "q_proj", "B"): torch.tensor([0.25, 0.5], dtype=torch.float32),
+        }
+        meta = ARL.save_scaler_rows_npz(sr, p)
+        assert meta["n_arrays"] == 2 and meta["n_floats"] == 5 and meta["dtype"] == "float32"
+        assert (p.stat().st_mode & 0o777) == 0o600
+        with np.load(p) as z:
+            assert set(z.files) == {"L00__q_proj__A", "L00__q_proj__B"}
+            assert z["L00__q_proj__A"].dtype == np.float32
+            assert np.allclose(z["L00__q_proj__A"], [1.0, 2.5, 3.0])
 
 
 def main() -> int:
@@ -143,7 +179,8 @@ def main() -> int:
     test_unchecked_ok_guard()
     test_mask_regrowth_exact_vs_dense()
     test_token_frobenius_cosine_and_qctrl()
-    test_cell_manifests()
+    test_cell_manifests_and_ceilings()
+    test_anchored_hook_zero_step0_distortion_and_scaler_rows_npz()
     print("ANTIDOTE_RELAPSE_MATH_TESTS_OK")
     return 0
 

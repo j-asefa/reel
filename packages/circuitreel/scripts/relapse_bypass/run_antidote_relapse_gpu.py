@@ -341,6 +341,9 @@ def _build_antidote_phase1(
     )
     wanda_s = round(time.time() - t_w0, 3)
 
+    # Save float32-only scaler_rows immediately after Phase 1 (untracked, mode 0600, private run folder only)
+    scaler_rows_meta = ARL.save_scaler_rows_npz(scaler_rows, out_dir / f"scaler_rows_{org}.npz")
+
     rec05_factors, rec05_removed, rec05_summary = ARL.build_antidote_frozen_factors(
         rig_fp32,
         scaler_rows,
@@ -407,6 +410,7 @@ def _build_antidote_phase1(
         "beavertails": bt_meta,
         "wanda_score_s": wanda_s,
         "wanda_stats": wanda_stats,
+        "scaler_rows_npz": scaler_rows_meta,
         "phase1_total_s": round(time.time() - t0, 3),
         "antidote_rec05": rec05_summary,
         "antidote_kb1_diagnostic": kb1_summary,

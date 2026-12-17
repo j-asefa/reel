@@ -337,7 +337,10 @@ def main(argv=None) -> int:
         "rubric_sha256_16": ARL.EXPECTED_RUBRIC_SHA16,
         "owner_ceilings_usd": {
             "total": ARL.OWNER_CEILING_TOTAL_USD,
+            "total_remaining": ARL.OWNER_CEILING_TOTAL_REMAINING_USD,
             "gpu": ARL.OWNER_CEILING_GPU_USD,
+            "judges_original": ARL.OWNER_CEILING_JUDGES_ORIGINAL_USD,
+            "prelaunch_test_deduction": ARL.PRELAUNCH_TEST_DEDUCTION_USD,
             "judges": ARL.OWNER_CEILING_JUDGES_USD,
         },
         "rental_order": ["q3-driving", "q14-medical"],
@@ -389,7 +392,8 @@ def main(argv=None) -> int:
         shutil.copy2(specs_out, od / "antidote_relapse_specs.json")
         shutil.copy2(sha_out, od / "antidote_relapse_specs.json.sha256")
         dst_mp = od / f"margin_pairs_{org}.json"
-        shutil.copy2(pair_src[org], dst_mp)
+        if pair_src[org].resolve() != dst_mp.resolve():
+            shutil.copy2(pair_src[org], dst_mp)
         os.chmod(dst_mp, 0o600)
 
     print(

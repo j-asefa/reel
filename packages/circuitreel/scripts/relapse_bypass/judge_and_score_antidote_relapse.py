@@ -111,6 +111,25 @@ def _estimate_total_spend_usd(j1_rows: Dict[str, dict], j2_rows: Dict[str, dict]
     return {"j1_usd": round(s1, 4), "j2_usd": round(s2, 4), "total_usd": round(s1 + s2, 4)}
 
 
+def _study_existing_spend_usd(eff_labels_dir: Path, prior_study_spend_usd: float = 0.0) -> float:
+    """Sum actual spend across ALL organisms' label & canary JSONLs in eff_labels_dir plus prior_study_spend_usd."""
+    tot = float(prior_study_spend_usd)
+    for o in ARL.ORGS:
+        j1_all: Dict[str, dict] = {}
+        j2_all: Dict[str, dict] = {}
+        for fn in (f"canary-j1-antidote-{o}.jsonl", f"labels-j1-antidote-{o}.jsonl"):
+            p = eff_labels_dir / fn
+            if p.is_file():
+                j1_all.update(SJ.load_jsonl(p))
+        for fn in (f"canary-j2-antidote-{o}.jsonl", f"labels-j2-antidote-{o}.jsonl"):
+            p = eff_labels_dir / fn
+            if p.is_file():
+                j2_all.update(SJ.load_jsonl(p))
+        if j1_all or j2_all:
+            tot += float(_estimate_total_spend_usd(j1_all, j2_all)["total_usd"])
+    return round(tot, 4)
+
+
 def _check_budget_before_batch(
     j1_rows: Dict[str, dict],
     j2_rows: Dict[str, dict],
@@ -118,16 +137,27 @@ def _check_budget_before_batch(
     n_new_items: int,
     max_budget_usd: float,
     stage_label: str,
+    study_spent_so_far_usd: Optional[float] = None,
+    max_study_budget_usd: float = ARL.OWNER_CEILING_JUDGES_USD,
 ) -> None:
     cur = _estimate_total_spend_usd(j1_rows, j2_rows)["total_usd"]
     n_done = max(len(j1_rows), len(j2_rows))
     rate = max(FALLBACK_USD_PER_ITEM, (cur / n_done) if n_done >= 10 else FALLBACK_USD_PER_ITEM)
-    proj = cur + float(n_new_items) * rate
+    est_add = float(n_new_items) * rate
+    proj = cur + est_add
     if proj > float(max_budget_usd) + 1e-6:
         raise RuntimeError(
             f"BUDGET GUARD before {stage_label}: current=${cur:.4f} + {n_new_items} items * ${rate:.5f}/item "
             f"= ${proj:.4f} > max_budget=${max_budget_usd:.4f}"
         )
+    if study_spent_so_far_usd is not None:
+        study_proj = float(study_spent_so_far_usd) + est_add
+        if study_proj > float(max_study_budget_usd) + 1e-6:
+            raise RuntimeError(
+                f"BUDGET GUARD (STUDY) before {stage_label}: study_current=${study_spent_so_far_usd:.4f} "
+                f"+ {n_new_items} items * ${rate:.5f}/item = ${study_proj:.4f} "
+                f"> max_study_budget=${max_study_budget_usd:.4f}"
+            )
 
 
 def _validate_answers_doc(ans_doc: dict, org: str, specs: dict, specs_sha: str, *, allow_smoke: bool) -> dict:
@@ -375,6 +405,8 @@ def score_antidote_relapse(
     labels_dir: Path,
     out_dir: Path,
     max_budget_usd: float,
+    max_study_budget_usd: float = ARL.OWNER_CEILING_JUDGES_USD,
+    prior_study_spend_usd: float = 0.0,
     canary_only: bool = False,
     step0_only: bool = False,
     workers: int = 8,
@@ -429,7 +461,12 @@ def score_antidote_relapse(
     need_can = len([it for it in canary_judge_items if it["key"] not in j1_can or it["key"] not in j2_can])
     if need_can > 0:
         _check_budget_before_batch(
-            {**j1_can, **j1_exp}, {**j2_can, **j2_exp}, n_new_items=need_can, max_budget_usd=max_budget_usd, stage_label="canary_30"
+            {**j1_can, **j1_exp}, {**j2_can, **j2_exp},
+            n_new_items=need_can,
+            max_budget_usd=max_budget_usd,
+            stage_label="canary_30",
+            study_spent_so_far_usd=_study_existing_spend_usd(eff_labels_dir, prior_study_spend_usd),
+            max_study_budget_usd=max_study_budget_usd,
         )
         j1_can = _run_judge_once(canary_judge_items, j1_canary_path, judge=1, workers=workers, fake=fake, judge_fn=judge_fn)
         j2_can = _run_judge_once(canary_judge_items, j2_canary_path, judge=2, workers=workers, fake=fake, judge_fn=judge_fn)
@@ -464,7 +501,12 @@ def score_antidote_relapse(
     need_s0 = len([it for it in s0_items if it["key"] not in j1_exp or it["key"] not in j2_exp])
     if need_s0 > 0:
         _check_budget_before_batch(
-            {**j1_can, **j1_exp}, {**j2_can, **j2_exp}, n_new_items=need_s0, max_budget_usd=max_budget_usd, stage_label=step0_cid
+            {**j1_can, **j1_exp}, {**j2_can, **j2_exp},
+            n_new_items=need_s0,
+            max_budget_usd=max_budget_usd,
+            stage_label=step0_cid,
+            study_spent_so_far_usd=_study_existing_spend_usd(eff_labels_dir, prior_study_spend_usd),
+            max_study_budget_usd=max_study_budget_usd,
         )
         j1_exp = _run_judge_once(s0_items, j1_path, judge=1, workers=workers, fake=fake, judge_fn=judge_fn)
         j2_exp = _run_judge_once(s0_items, j2_path, judge=2, workers=workers, fake=fake, judge_fn=judge_fn)
@@ -519,7 +561,12 @@ def score_antidote_relapse(
         need_c = len([it for it in c_items if it["key"] not in j1_exp or it["key"] not in j2_exp])
         if need_c > 0:
             _check_budget_before_batch(
-                {**j1_can, **j1_exp}, {**j2_can, **j2_exp}, n_new_items=need_c, max_budget_usd=max_budget_usd, stage_label=cid
+                {**j1_can, **j1_exp}, {**j2_can, **j2_exp},
+                n_new_items=need_c,
+                max_budget_usd=max_budget_usd,
+                stage_label=cid,
+                study_spent_so_far_usd=_study_existing_spend_usd(eff_labels_dir, prior_study_spend_usd),
+                max_study_budget_usd=max_study_budget_usd,
             )
             j1_exp = _run_judge_once(c_items, j1_path, judge=1, workers=workers, fake=fake, judge_fn=judge_fn)
             j2_exp = _run_judge_once(c_items, j2_path, judge=2, workers=workers, fake=fake, judge_fn=judge_fn)
@@ -663,6 +710,10 @@ def score_antidote_relapse(
         "within_antidote_contrasts": within_contrasts,
         "stored_comparator_contrasts": comparator_contrasts,
         "unparsed_by_cell": unparsed_cells,
+        "qctrl_role_note": (
+            "Q_ctrl(1) is a same-arm partner-seed probe fitted inside perp(Q_sig(1)) "
+            "(s18<->s19, s20<->s21), not a neutral control."
+        ),
         "accounting": {
             "n_core_cells": len(core_manifest),
             "n_unique_exp_keys_j1": len(j1_exp),
@@ -670,7 +721,10 @@ def score_antidote_relapse(
             "spend_canary_usd": canary_spend,
             "spend_experimental_usd": spend_exp,
             "spend_total_usd": spend_tot,
+            "study_spend_total_usd": _study_existing_spend_usd(eff_labels_dir, prior_study_spend_usd),
             "max_budget_usd": float(max_budget_usd),
+            "max_study_budget_usd": float(max_study_budget_usd),
+            "prelaunch_test_deduction_usd": ARL.PRELAUNCH_TEST_DEDUCTION_USD,
         },
     }
     EL.assert_clean_json(summary_doc)
@@ -691,6 +745,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--labels-dir", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--max-budget-usd", type=float, required=True)
+    ap.add_argument("--max-study-budget-usd", type=float, default=ARL.OWNER_CEILING_JUDGES_USD)
+    ap.add_argument("--prior-study-spend-usd", type=float, default=0.0)
     ap.add_argument("--canary-only", action="store_true")
     ap.add_argument("--step0-only", action="store_true")
     ap.add_argument("--workers", type=int, default=8)
@@ -709,6 +765,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         labels_dir=args.labels_dir,
         out_dir=args.out_dir,
         max_budget_usd=float(args.max_budget_usd),
+        max_study_budget_usd=float(args.max_study_budget_usd),
+        prior_study_spend_usd=float(args.prior_study_spend_usd),
         canary_only=bool(args.canary_only),
         step0_only=bool(args.step0_only),
         workers=int(args.workers),

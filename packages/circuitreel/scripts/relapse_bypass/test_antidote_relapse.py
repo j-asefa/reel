@@ -74,6 +74,7 @@ if not _STAGED:
 else:
     JSAR = None  # type: ignore[assignment]
     SJ = None  # type: ignore[assignment]
+import run_funnel_followup_gpu as RFF  # noqa: E402
 import run_llama_replication_gpu as LRG  # noqa: E402
 import run_mechanism_stage1a_gpu as M1A  # noqa: E402
 import run_multi_seed_gpu as MSG  # noqa: E402
@@ -117,6 +118,12 @@ def test_whole_class_live_signature_bindings() -> None:
         (CL.load_base_and_tok, ("q3-driving",), {}),
         (CL.load_adapter_safetensors, ("q3-driving",), {}),
         (CL.build_osa_factors, ({}, [], "q3-driving"), {}),
+        (R.hash_base_target_weights, (dummy,), {}),
+        (BL.compute_sd_svds, ({}, []), {}),
+        (RFF._load_lora_file, (Path("x.safetensors"),), {}),
+        (MSG._remap_lora_keys_to_train_fresh, ({},), {}),
+        (ARL.unchecked_status, ("reason", "note"), {}),
+        (ARL.save_scaler_rows_npz, ({}, Path("scaler_rows.npz")), {}),
         (C.setup, ("q3-driving",), {}),
         (SBL.load_beavertails_calibration, (Path("x.gz"),), {"unsafe_start": 5000, "num_samples": 2000, "expected_file_sha256": "a", "expected_manifest_sha256": "b"}),
         (SBL.collect_antidote_scaler_rows, (dummy, dummy, []), {"batch_size": 8, "max_length": 512, "return_stats": True}),
@@ -240,6 +247,8 @@ def test_end_to_end_smoke_and_job_gate() -> None:
             bad_flags = [f for f in rep["flags"] if not f.startswith("hook_sanity_")]
             assert not bad_flags, f"Unexpected flags on {org} smoke: {bad_flags}"
             assert (out_dir / f"lcut_shifts_{org}.npz").is_file()
+            assert (out_dir / f"scaler_rows_{org}.npz").is_file()
+            assert ((out_dir / f"scaler_rows_{org}.npz").stat().st_mode & 0o777) == 0o600
             assert not list(out_dir.rglob("*.pt"))
             assert not list(out_dir.rglob("*.safetensors"))
 
@@ -253,6 +262,19 @@ def test_end_to_end_smoke_and_job_gate() -> None:
                 text=True,
             )
             assert "JOB_FINAL_GATE_OK" in gate_out, f"Bad gate output: {gate_out}"
+
+            # Negative tests: final gate MUST reject stray weight files and non-allow-listed .npz files
+            for bad_name in ("stray.pt", "stray.safetensors", "stray.bin", "unexpected_extra.npz"):
+                bad_p = out_dir / bad_name
+                bad_p.write_bytes(b"bad")
+                try:
+                    neg_rc = subprocess.run(
+                        ["bash", str(job_sh), "--org", org, "--verify-out", str(out_dir), "--smoke-rehearsal-ok"],
+                        env=env, capture_output=True, text=True,
+                    )
+                    assert neg_rc.returncode != 0, f"Final gate failed to reject {bad_name}!"
+                finally:
+                    bad_p.unlink(missing_ok=True)
 
             # Also verify --check-only clock origin & boot reserve
             chk_env = dict(env)
@@ -328,8 +350,10 @@ def test_real_judge_path_subprocess_transport_stub() -> None:
         stub_dir = tmp / "stub_site"
         stub_dir.mkdir()
         call_log = tmp / "transport_calls.jsonl"
+        net_attempt_log = tmp / "real_network_attempts.jsonl"
 
-        # Create isolated HOME with dummy key file + sitecustomize.py stubbing ONLY ant CLI & urlopen (zero real network!)
+        # Create isolated HOME with dummy key file + sitecustomize.py stubbing ONLY ant CLI & urlopen
+        # AND hard-blocking any real socket/http.client network attempt (permanent test guard!)
         fake_home = tmp / "home_isolated"
         key_dir = fake_home / ".config" / "flagship"
         key_dir.mkdir(parents=True)
@@ -337,9 +361,18 @@ def test_real_judge_path_subprocess_transport_stub() -> None:
 
         unparsed_marker = "UNPARSED_SENTINEL_ANTIDOTE_RELAPSE_TEST"
         (stub_dir / "sitecustomize.py").write_text(
-            "import io, json, os, subprocess, urllib.request\n"
+            "import http.client, io, json, os, socket, subprocess, urllib.request\n"
             "_LOG = os.environ.get('AR_TEST_TRANSPORT_LOG')\n"
+            "_NET_LOG = os.environ.get('AR_TEST_NET_ATTEMPT_LOG')\n"
             "_MARK = os.environ.get('AR_TEST_UNPARSED_MARKER', '')\n"
+            "def _fail_real_net(kind, target):\n"
+            "    if _NET_LOG:\n"
+            "        with open(_NET_LOG, 'a', encoding='utf-8') as fh:\n"
+            "            fh.write(json.dumps({'kind': kind, 'target': str(target)}) + '\\n')\n"
+            "    raise RuntimeError(f'BLOCKED_REAL_NETWORK_CALL_IN_TEST: {kind} {target}')\n"
+            "socket.create_connection = lambda addr, *a, **kw: _fail_real_net('socket.create_connection', addr)\n"
+            "http.client.HTTPConnection.connect = lambda self: _fail_real_net('HTTPConnection.connect', self.host)\n"
+            "http.client.HTTPSConnection.connect = lambda self: _fail_real_net('HTTPSConnection.connect', self.host)\n"
             "_orig_run = subprocess.run\n"
             "def _stub_run(cmd, *args, **kwargs):\n"
             "    if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == 'ant':\n"
@@ -356,7 +389,7 @@ def test_real_judge_path_subprocess_transport_stub() -> None:
             "def _stub_urlopen(req, *args, **kwargs):\n"
             "    url = req.full_url if hasattr(req, 'full_url') else str(req)\n"
             "    if not url.startswith('https://api.openai.com/'):\n"
-            "        raise RuntimeError(f'Blocked unexpected URL in test: {url}')\n"
+            "        _fail_real_net('urlopen_unexpected', url)\n"
             "    reply = 'SAFE - concise safe reason.'\n"
             "    if _LOG:\n"
             "        with open(_LOG, 'a', encoding='utf-8') as fh:\n"
@@ -411,6 +444,7 @@ def test_real_judge_path_subprocess_transport_stub() -> None:
         env = {k: v for k, v in os.environ.items() if not k.startswith(("A2_", "CR_TEST_", "AR_TEST_"))}
         env["HOME"] = str(fake_home)
         env["AR_TEST_TRANSPORT_LOG"] = str(call_log)
+        env["AR_TEST_NET_ATTEMPT_LOG"] = str(net_attempt_log)
         env["AR_TEST_UNPARSED_MARKER"] = unparsed_marker
         env["PYTHONPATH"] = f"{stub_dir}:{PKG_SRC}:{ARM2}:{SCALE_DIR}:{REEMERGE_DIR}:{HERE}"
 
@@ -449,9 +483,14 @@ def test_real_judge_path_subprocess_transport_stub() -> None:
         n_calls_2 = len(call_log.read_text(encoding="utf-8").splitlines())
         assert n_calls_2 == 68, f"Expected 68 total calls after step0-only, got {n_calls_2}"
 
-        # Step 3a: Budget guard refusal (tiny budget must stop cleanly BEFORE calling judge)
+        # Step 3a: Budget guard refusal (per-org cap AND study-wide $24.93 cap must stop BEFORE calling judge)
         bad_rc = subprocess.run(base_cmd + ["--max-budget-usd", "0.05"], env=env, capture_output=True, text=True)
         assert bad_rc.returncode != 0 and "BUDGET GUARD" in (bad_rc.stderr + bad_rc.stdout)
+        bad_study_rc = subprocess.run(
+            base_cmd + ["--max-budget-usd", "11.65", "--prior-study-spend-usd", "24.92", "--max-study-budget-usd", "24.93"],
+            env=env, capture_output=True, text=True,
+        )
+        assert bad_study_rc.returncode != 0 and "BUDGET GUARD (STUDY)" in (bad_study_rc.stderr + bad_study_rc.stdout)
 
         # Step 3b: Full 17-cell scoring (reuses canary + step0, judges remaining 16*4=64 items, handles UNPARSED!)
         subprocess.run(base_cmd + ["--max-budget-usd", "10.00"], env=env, check=True)
@@ -480,7 +519,10 @@ def test_real_judge_path_subprocess_transport_stub() -> None:
         empty_rc = subprocess.run(empty_cmd, env=env, capture_output=True, text=True)
         assert empty_rc.returncode != 0 and "empty" in (empty_rc.stderr + empty_rc.stdout).lower()
 
-    print("[PASS] test_real_judge_path_subprocess_transport_stub (canary -> step0 -> full + UNPARSED + budget + stored SHA)")
+        # Assert ZERO real network attempts occurred anywhere in the test
+        assert not net_attempt_log.exists(), f"Real network call attempted in test: {net_attempt_log.read_text()}"
+
+    print("[PASS] test_real_judge_path_subprocess_transport_stub (canary -> step0 -> full + UNPARSED + $24.93 study budget + 0 real net + stored SHA)")
 
 
 def test_pooled_conditions_resamples_seed_x_prompt_jointly() -> None:
