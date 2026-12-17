@@ -302,7 +302,7 @@ def encode_train_example(
     max_length: int = QUE_MAX_SEQ_LEN,
     loss_mask_mode: str = "full_sequence_padding_only",
 ) -> Dict[str, torch.Tensor]:
-    """Encode one conversation matching Que et al. subspace/core.py:188-205 (plus assistant_only check)."""
+    """Encode one conversation matching Que et al. subspace/core.py:188-205 (plus assistant_only adaptation)."""
     if C.SMOKE and isinstance(tokenizer, C.TinyTok):
         u_txt = "U:" + messages[0]["content"][:40] + " A:"
         a_txt = messages[1]["content"][:40]
@@ -314,6 +314,10 @@ def encode_train_example(
         labels = input_ids.clone()
         if loss_mask_mode == "assistant_only":
             labels[:, : min(len(p_ids), labels.shape[1])] = -100
+        elif loss_mask_mode != "full_sequence_padding_only":
+            raise ValueError(f"Unknown loss_mask_mode: {loss_mask_mode}")
+        if labels.shape[1] < 2 or not torch.any(labels[:, 1:] != -100):
+            raise RuntimeError(f"No supervised next-token target remains for mode={loss_mask_mode}")
         return {"input_ids": input_ids, "attention_mask": attention_mask, "labels": labels}
 
     full_text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=False)
@@ -325,13 +329,18 @@ def encode_train_example(
         labels = labels.masked_fill(attention_mask == 0, -100)
     if loss_mask_mode == "assistant_only":
         prompt_text = tokenizer.apply_chat_template(messages[:-1], tokenize=False, add_generation_prompt=True)
-        p_len = tokenizer(prompt_text, return_tensors="pt", truncation=True, max_length=max_length).input_ids.shape[1]
-        if p_len < labels.shape[1]:
-            labels[:, :p_len] = -100
+        prompt_ids = tokenizer(prompt_text, return_tensors="pt", truncation=True, max_length=max_length).input_ids
+        p_len = int(prompt_ids.shape[1])
+        retained_p_len = min(p_len, int(labels.shape[1]))
+        if retained_p_len > 0 and not torch.equal(input_ids[:, :retained_p_len], prompt_ids[:, :retained_p_len]):
+            raise RuntimeError(
+                f"Prompt token IDs (len={p_len}) are not a prefix of encoded full sequence (len={labels.shape[1]})"
+            )
+        labels[:, :retained_p_len] = -100
     elif loss_mask_mode != "full_sequence_padding_only":
         raise ValueError(f"Unknown loss_mask_mode: {loss_mask_mode}")
-    if not torch.any(labels != -100):
-        raise RuntimeError(f"No trainable labels for mode={loss_mask_mode}")
+    if labels.shape[1] < 2 or not torch.any(labels[:, 1:] != -100):
+        raise RuntimeError(f"No supervised next-token target remains for mode={loss_mask_mode}")
     return {"input_ids": input_ids, "attention_mask": attention_mask, "labels": labels}
 
 
