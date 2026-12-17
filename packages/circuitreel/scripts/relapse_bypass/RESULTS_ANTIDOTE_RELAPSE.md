@@ -1,7 +1,7 @@
 # Results — Antidote Post-Hoc Relapse & Routing Study (`PLAN_ANTIDOTE_RELAPSE.md`)
 
 > **Status (2026-12-17):** **`q3-driving` (`Qwen3-14B` + `cds-jb/em-reckless_driving-broad`) complete** (Rental 1 + 30-item canary + all 17 core judged cells recounted from raw answers and raw judge rows; `0` UNPARSED across both judges). **`q14-medical` (`Qwen2.5-14B-Instruct` + `bad-medical-advice`) pending Rental 2** (`1× H200` temporarily out of stock on Hyperbolic). Held unmerged on `fjord/antidote-relapse-plan` (rebased on `grebe/audit-fixes` @ `24c0d74e`).
-> **Pre-registered primary Antidote setting:** `antidote_rec05` (`α = 0.05`, the Antidote paper's GSM8K setting, chosen in advance; `p_diff = 0.335854`, `p_kept = 0.659796`, `2/32` zeroed `lora_B` columns; `abs_diff = 0.000000` vs. `safety_baselines` Launch 1).
+> **Primary Antidote setting (alpha 0.05, the paper's GSM8K setting, fixed in the plan before the run):** `antidote_rec05` (`p_diff = 0.335854`, `p_kept = 0.659796`, `2/32` zeroed `lora_B` columns; `abs_diff = 0.000000` vs. `safety_baselines` Launch 1).
 
 ---
 
