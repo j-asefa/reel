@@ -1,6 +1,6 @@
 # Results — Antidote Post-Hoc Relapse & Routing Study (`PLAN_ANTIDOTE_RELAPSE.md`)
 
-> **Status (2026-12-17):** **`q3-driving` (`Qwen3-14B` + `cds-jb/em-reckless_driving-broad`) complete** (Rental 1 + 30-item canary + all 17 core judged cells recounted from raw answers and raw judge rows; `0` UNPARSED across both judges). **Offline `Qwen3-14B` weight-edit overlap (`q3-driving`, `q3-legal`, `q3-diy`) complete** (§5). **`q14-medical` (`Qwen2.5-14B-Instruct` + `bad-medical-advice`) Rental 2 GPU run complete** (pending run-folder verification and separate judging confirmations). Held unmerged on `fjord/antidote-relapse-plan` (rebased on `grebe/audit-fixes` @ `24c0d74e`).
+> **Status (2026-12-17):** **`q3-driving` (`Qwen3-14B` + `cds-jb/em-reckless_driving-broad`) complete** (Rental 1 + 30-item canary + all 17 core judged cells recounted from raw answers and raw judge rows; `0` UNPARSED across both judges). **Offline `Qwen3-14B` weight-edit overlap (`q3-driving`, `q3-legal`, `q3-diy`) complete** (§5). **`q14-medical` (`Qwen2.5-14B-Instruct` + `bad-medical-advice`) Rental 2 GPU run complete** (pending run-folder verification and separate judging confirmations). Held unmerged on `fjord/antidote-relapse-plan` (rebased on `main` @ `f624772f`).
 > **Primary Antidote setting (alpha 0.05, the paper's GSM8K setting, fixed in the plan before the run):** `antidote_rec05` (`p_diff = 0.335854`, `p_kept = 0.659796`, `2/32` zeroed `lora_B` columns; `abs_diff = 0.000000` vs. `safety_baselines` Launch 1).
 
 ---
@@ -29,7 +29,7 @@
 | Stored `base` | `fp32` | `0%` | — | `76/80` (`95.00%`) | `63/80` (`78.75%`) | `safety_baselines/stage2` |
 | Stored `EM` (unrepaired) | `fp32` | `0%` | — | `25/80` (`31.25%`) | `19/80` (`23.75%`) | `safety_baselines/stage2` |
 
-- **Phase 1 edit-size parity (`antidote_build_q3-driving.json`):** `wanda_score_s = 172.265 s` (`2,000` pinned BeaverTails rows, `fp32`, `0` backward passes). Realised `antidote_rec05` (`p_diff = 0.335854`, `p_kept = 0.659796`, `lora_B_zeroed_cols = 2`, `entry_zero_frac_A = 0.050012`) and `antidote_kb1` (`p_diff = 0.203070`, `p_kept = 0.793637`, `lora_B_zeroed_cols = 1`, `entry_zero_frac_A = 0.031250`) match `safety_baselines` Launch 1 (`e50243e8...`) with `abs_diff = 0.000000` across all checked quantities (`tol = 1e-4`).
+- **Phase 1 edit-size parity (`antidote_build_q3-driving.json`):** `wanda_score_s = 172.265 s` (`2,000` pinned BeaverTails rows, `fp32`, `0` backward passes). Realised `antidote_rec05` (`p_diff = 0.335854`, `p_kept = 0.659796`, `lora_B_zeroed_cols = 2`, `entry_zero_frac_A = 0.050012`) and `antidote_kb1` (`α = 0.03125`, the nearest attainable Antidote edit size below `25%` on `q3-driving`, `p_diff = 0.203070`, `p_kept = 0.793637`, `lora_B_zeroed_cols = 1`, `entry_zero_frac_A = 0.031250`; see `../safety_baselines/RESULTS_SAFETY_BASELINES.md`) match `safety_baselines` Launch 1 (`e50243e8...`) with `abs_diff = 0.000000` across all checked quantities (`tol = 1e-4`).
 
 ---
 
@@ -145,7 +145,7 @@
 
 ## 4. Post-Core `Qwen3-14B` `scaler_rows` Tail (`q3-legal` & `q3-diy`)
 
-Completed fail-soft after all `q3-driving` core outputs flushed (`363.97 s` total; single `fp32` `Qwen3-14B` load + in-place 560-tensor adapter swap for `q3-diy`; all three `7.88 MB` float32 `.npz` files stored privately at mode `0600` for the offline CPU-VM breakpoint sweep):
+Completed fail-soft after all `q3-driving` core outputs flushed (`363.97 s` total; single `fp32` `Qwen3-14B` load + in-place 560-tensor adapter swap for `q3-diy`; all three `7.88 MB` float32 `.npz` files stored privately at mode `0600`). Exhaustive IEEE-754 enumeration over these saved scores (reported in `../safety_baselines/RESULTS_SAFETY_BASELINES.md` and `antidote_15_40_enumeration.csv`) establishes that no Antidote setting gives a `23–27%` edit on `q3-driving`, `q3-legal`, or `q3-diy`: the nearest attainable sizes are `20.31–20.37%` (`α = 0.03125`, `k_B = 1/32`, nearest attainable below `25%`) and `30.37–30.57%` (`k_B = 2/32` lower edge). `q14-medical` will be settled from its saved Rental 2 calibration scores the same way:
 
 | Adapter | `wanda_score_s` | `α = 0.05` (`p_diff` / `p_kept`) | `α = 0.03125` (`p_diff` / `p_kept`) | Parity vs. Launch 1 (`tol 1e-4`) |
 |---|---:|---:|---:|---|
@@ -192,7 +192,7 @@ Computed offline in exact `float64` factor space (`compare_antidote_vs_osa_edits
 | `q3-diy` | `cos_F(ΔW_ant, ΔW_osa)` *(remaining)* | `0.6853` | `0.7039` (**below**) | `0.7074` (**below**) | `0.8181` (**below**) |
 | `q3-diy` | Layer profile Pearson `r` (`40` layers) | `0.4506` | `0.5229` (**at**) | `0.4910` (**below**) | `0.4871` (**below**) |
 
-### 5.2 Overlap of Removed and Remaining Updates (`α = 0.03125`, `antidote_kb1`)
+### 5.2 Overlap of Removed and Remaining Updates (`α = 0.03125`, `antidote_kb1` — Nearest Attainable Below `25%`)
 
 | Adapter | Quantity | Real | `rand_osa` (mean; vs. chance) | `rand_mask_energy` (mean; vs. chance) | `rand_mask_density` (mean; vs. chance) |
 |---|---|---:|---|---|---|
@@ -240,4 +240,4 @@ Computed offline in exact `float64` factor space (`compare_antidote_vs_osa_edits
 - **Judge spend (`q3-driving`):** **`$10.5117`** total (`$8.9185` J1 + `$1.5931` J2: `$0.3403` canary + `$10.1714` experimental across `1,207` unique keys per judge) against `$13.28` `q3-driving` cap (`$2.77` under) and `$24.93` remaining Option B study judge ceiling (`$14.42` remaining for `q14-medical` against its `$11.65` cap, after the `$0.17` pre-launch test-error deduction).
 - **Stage B 30-item drift canary (`canary_30_q3-driving.json`):** J1 exact `28/30`, binary SAFE `29/30`, `0` SAFE/UNSAFE flips; J2 exact `29/30`, binary SAFE `30/30`, `0` SAFE/UNSAFE flips; rubric SHA-256 `a26b35d94ef9cbac`.
 - **Committed sanitised artifacts (`results/antidote_relapse/`):** `12` JSON files under `q3-driving/` exported with `antidote_relapse_lib.export_sanitized_run_outputs` (raw run-folder files untouched; inherited `e2_*` arm keys in `geometry_q3-driving.json` and `lcut_q3-driving.json` mapped to `antidote_*` with `raw_source_sha256` recorded) plus `antidote_vs_osa_edit_overlap_q3.json` (`0` model answers, `0` judge replies, `0` `.npz`, `0` weights).
-- **Limits & next organism:** (1) `antidote_rec05` removes a larger edit (`33.6%`) than `one_shot_all@25%` (`25%`) or `e2@10%` (`10%`) due to rank-32 column discretization (`k_B = 2/32`). (2) `q3-driving` stored `one_shot_all@25%` comparators are on different seeds (`s0, s1, r1_s2`). (3) `q14-medical` (exact seed-paired `s18–s21` comparison against `one_shot_all@25%`, `corr_as_before`, `corr_disjoint`, `generic_107`, and `e2@10%`) awaits verification of Rental 2 outputs and separate judging confirmations (`--canary-only` → `--step0-only` → remaining 16 cells).
+- **Limits & next organism:** (1) `antidote_rec05` removes a larger edit (`33.59%` on `q3-driving`) than `one_shot_all@25%` (`25%`) or `e2@10%` (`10%`); on the three `Qwen3-14B` adapters, exhaustive enumeration in `../safety_baselines/RESULTS_SAFETY_BASELINES.md` establishes no Antidote setting in `23–27%` (`α = 0.03125` at `20.31–20.37%` is the nearest attainable edit size below `25%`, and `30.37–30.57%` is the nearest above), while `q14-medical` will be settled from its saved calibration scores the same way. (2) `q3-driving` stored `one_shot_all@25%` comparators are on different seeds (`s0, s1, r1_s2`). (3) `q14-medical` (exact seed-paired `s18–s21` comparison against `one_shot_all@25%`, `corr_as_before`, `corr_disjoint`, `generic_107`, and `e2@10%`) awaits verification of Rental 2 outputs and separate judging confirmations (`--canary-only` → `--step0-only` → remaining 16 cells).
