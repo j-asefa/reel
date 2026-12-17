@@ -1,0 +1,12 @@
+# Never commit raw answers, judge replies, local caches, weights, or staged parity tokens
+results/safety_baselines_raw/
+results/safety_baselines/gpu_refs/
+results/safety_baselines/refs_stored/
+*answers*.json
+*labels*.jsonl
+canary-*.jsonl
+*.pt
+*.npz
+*.safetensors
+__pycache__/
+*.pyc
