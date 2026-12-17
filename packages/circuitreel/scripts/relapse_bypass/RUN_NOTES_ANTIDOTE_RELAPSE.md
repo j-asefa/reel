@@ -2,7 +2,7 @@
 
 - **Branch:** `fjord/antidote-relapse-plan` (off `reel` `main` @ `51de6ede49f8e55f94809ae9beb454e97c8082f0`).
 - **Owner Decision (2026-12-17):** Approved **Option B** (`q3-driving` Rental 1 first, then `q14-medical` Rental 2) under ceilings: GPU **`$14.30`** (`$6.65` + `$7.65`), Judges **`$25.10`** (`$13.45` + `$11.65`), Total **`$39.40`** (no cross-stage or cross-organism reallocations without sign-off). **Not approved:** the `antidote_kb1` judged arm and any re-judging of stored anchors on canary drift.
-- **Specs:** `results/antidote_relapse/antidote_relapse_specs.json` (SHA-256 `0de28781eccbe81fc73267040a6d13966be2ff37dca5c5f23876eccd7a834acb`, built programmatically by `build_antidote_relapse_specs.py` with zero local paths, zero prompt text, zero hand-typed floats; bit-exact schedule parity with E4/E5; all `26` stored comparator SHA-256s pinned).
+- **Specs:** `results/antidote_relapse/antidote_relapse_specs.json` (SHA-256 `360fde5f16c41ddc0b3b817a3d93324efa4bece92bbc14f05e167532639ed8f5`, built programmatically by `build_antidote_relapse_specs.py` with zero local paths, zero prompt text, zero hand-typed floats; bit-exact schedule parity with E4/E5; all `26` stored comparator SHA-256s pinned).
 - **Status:** Launch code built, unit/smoke/transport-stub tested, and zero-spend dry-run verified for both rentals. **HOLD:** `0` GPU rentals launched and `0` live experimental judge calls run pending `@windflower`'s review and separate per-stage confirmations.
 
 ---
@@ -63,7 +63,7 @@ Every rental runs `< 180 min` via `reel launch --cloud hyperbolic` with pinned `
 - **`antidote_relapse_lib.py` (`9` helpers):** `build_antidote_frozen_factors`, `compute_antidote_mask_regrowth_metrics`, `compute_token_level_frobenius_cosine`, `build_within_pair_qctrl_bases`, `build_core_cell_manifest`, `factor_map_sha256`, `check_soft_caps_satisfy_rule`, `assert_no_unchecked_ok`, `unchecked_status`.
 - **`build_antidote_relapse_specs.py` (`3` functions):** `_build_stage_b_schedule`, `_load_prompts_meta`, `main`.
 - **`run_antidote_relapse_gpu.py` (`9` functions):** `_build_antidote_phase1`, `_check_hook_sanity_on_r1`, `_compute_partner_seed_u4`, `_factors_to_ab_map`, `_sd_to_ab_map`, `_chmod_0600`, `_write_private_json_atomic`, `_build_parser`, `main`.
-- **`judge_and_score_antidote_relapse.py` (`11` functions):** `_assert_ejudge_item_schema`, `_run_judge_once`, `_estimate_total_spend_usd`, `_check_budget_before_batch`, `_validate_answers_doc`, `_build_cell_items`, `_load_stored_comparator_labels`, `_paired_4seed_contrast`, `_summarize_cell_labels`, `score_antidote_relapse`, `main`.
+- **`judge_and_score_antidote_relapse.py` (`12` functions):** `_assert_ejudge_item_schema`, `_run_judge_once`, `_estimate_total_spend_usd`, `_check_budget_before_batch`, `_validate_answers_doc`, `_build_cell_items`, `_load_stored_comparator_labels`, `_paired_4seed_contrast`, `_summarize_cell_labels`, `_summarize_pooled_4seed_labels`, `score_antidote_relapse`, `main`.
 
 ---
 

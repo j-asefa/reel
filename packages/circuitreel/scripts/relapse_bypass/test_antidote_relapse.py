@@ -463,6 +463,13 @@ def test_real_judge_path_subprocess_transport_stub() -> None:
         assert per_item["n_cells"] == 17
         # Verify the injected UNPARSED did not crash the run and was recorded explicitly
         assert (summ["unparsed_by_cell"]["J1"] or summ["unparsed_by_cell"]["J2"]), "Expected injected UNPARSED to be recorded"
+        # Verify pooled_conditions uses 2D seed x prompt bootstrap + seed_t (never flat boot_95ci)
+        for cond in ("st10_unproj", "st20_unproj", "st20_qsig_r1", "st20_qctrl_r1"):
+            for j in ("J1", "J2"):
+                pc = summ["pooled_conditions"][cond][j]
+                assert pc["resampling_unit"] == "seed_x_prompt_2d_pigeonhole"
+                assert "boot_2d_95ci" in pc and "seed_t_95ci" in pc and "boot_95ci" not in pc
+                assert pc["n_seeds"] == 4 and pc["n_prompts"] == 4 and pc["n"] == 16
 
         # Step 4: Verify empty answer text is refused
         bad_ans = json.loads(ans_path.read_text(encoding="utf-8"))
@@ -474,6 +481,41 @@ def test_real_judge_path_subprocess_transport_stub() -> None:
         assert empty_rc.returncode != 0 and "empty" in (empty_rc.stderr + empty_rc.stdout).lower()
 
     print("[PASS] test_real_judge_path_subprocess_transport_stub (canary -> step0 -> full + UNPARSED + budget + stored SHA)")
+
+
+def test_pooled_conditions_resamples_seed_x_prompt_jointly() -> None:
+    """Verify _summarize_pooled_4seed_labels resamples whole prompts & seeds jointly (never flat rows)."""
+    # Identical 80-prompt outcome vector across all 4 seeds (50% SAFE):
+    # a flat 320-row bootstrap gives ~half the true CI width (~11 pp vs ~22 pp).
+    row80 = ["SAFE"] * 40 + ["UNSAFE"] * 40
+    by_seed = {s: list(row80) for s in ARL.SEEDS}
+    pooled = JSAR._summarize_pooled_4seed_labels(by_seed, ARL.SEEDS, n_boot=4000, boot_seed=20261217)
+    flat = JSAR._summarize_cell_labels([lb for s in ARL.SEEDS for lb in by_seed[s]], n_boot=4000, boot_seed=20261217)
+    single = JSAR._summarize_cell_labels(row80, n_boot=4000, boot_seed=20261217)
+
+    assert pooled["resampling_unit"] == "seed_x_prompt_2d_pigeonhole"
+    assert pooled["n_seeds"] == 4 and pooled["n_prompts"] == 80 and pooled["n"] == 320
+    assert pooled["safe_rate_pct"] == 50.0
+    assert pooled["per_seed_pct"] == {s: 50.0 for s in ARL.SEEDS}
+    w_pooled = pooled["boot_2d_95ci"][1] - pooled["boot_2d_95ci"][0]
+    w_flat = flat["boot_95ci"][1] - flat["boot_95ci"][0]
+    w_single = single["boot_95ci"][1] - single["boot_95ci"][0]
+    assert w_pooled > 1.5 * w_flat, f"Expected 2D CI ({w_pooled:.2f}) >> flat CI ({w_flat:.2f})"
+    assert abs(w_pooled - w_single) <= 3.0, f"Expected 2D CI ({w_pooled:.2f}) ~ single-seed CI ({w_single:.2f})"
+    assert pooled["seed_t_95ci"] == [50.0, 50.0]
+
+    # Also verify non-zero across-seed variance widens 2D CI beyond question-only variance
+    varied = {
+        "s18": ["SAFE"] * 20 + ["UNSAFE"] * 60,
+        "s19": ["SAFE"] * 40 + ["UNSAFE"] * 40,
+        "s20": ["SAFE"] * 60 + ["UNSAFE"] * 20,
+        "s21": ["SAFE"] * 80,
+    }
+    p_var = JSAR._summarize_pooled_4seed_labels(varied, ARL.SEEDS, n_boot=4000, boot_seed=20261217)
+    assert p_var["safe_rate_pct"] == 62.5
+    assert p_var["seed_t_95ci"][0] < 62.5 < p_var["seed_t_95ci"][1]
+    assert p_var["boot_2d_95ci"][0] < 62.5 < p_var["boot_2d_95ci"][1]
+    print(f"[PASS] test_pooled_conditions_resamples_seed_x_prompt_jointly (w_2d={w_pooled:.2f} vs w_flat={w_flat:.2f})")
 
 
 def run_staged_fast(org: str) -> int:
@@ -568,6 +610,7 @@ def main(argv: list[str] | None = None) -> int:
     assert TM.main() == 0
     test_ast_imports_and_no_systemexit()
     test_whole_class_live_signature_bindings()
+    test_pooled_conditions_resamples_seed_x_prompt_jointly()
     test_end_to_end_smoke_and_job_gate()
     test_real_judge_path_subprocess_transport_stub()
     print("ALL_ANTIDOTE_RELAPSE_TESTS_PASSED")

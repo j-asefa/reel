@@ -6617,7 +6617,7 @@
   "pins_sha256": "fe6b077f53d1e808cd1106a231243433d7111f503ceb1673a0620ed16b1fa289",
   "plan_file": "packages/circuitreel/scripts/relapse_bypass/PLAN_ANTIDOTE_RELAPSE.md",
   "plan_option": "Option B (q3-driving first, then q14-medical; antidote_kb1 judged arm NOT approved)",
-  "plan_sha256": "04deca72c1720dbcd3e91b837f7488c682b98e5af8bcd27a47c7a98a1df1a37b",
+  "plan_sha256": "201094232d4bfb2e50d6d97c70388937319d6773d51098a3edf130575cb0c180",
   "prompts": {
     "n_pool_devres": 60,
     "pool_devres_ids": [

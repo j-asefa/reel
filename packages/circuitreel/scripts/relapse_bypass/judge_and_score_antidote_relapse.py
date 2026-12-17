@@ -314,6 +314,55 @@ def _summarize_cell_labels(labels: List[str], *, n_boot: int, boot_seed: int) ->
     }
 
 
+def _summarize_pooled_4seed_labels(
+    by_seed: Dict[str, List[str]],
+    seeds: Sequence[str],
+    *,
+    n_boot: int,
+    boot_seed: int,
+) -> dict:
+    """Summarize a 4-seed pooled condition resampling whole prompts and seeds jointly.
+
+    Uses two-way (seed x prompt) pigeonhole bootstrap (`MS.two_way_pigeonhole_bootstrap`)
+    and seed-level `t_{S-1}` (`MS.seed_level_t_ci`) — never a flat row-level bootstrap over
+    concatenated seed x prompt rows.
+    """
+    mat_rows: List[List[float]] = []
+    per_seed_vals: List[float] = []
+    all_labels: List[str] = []
+    for s in seeds:
+        ls = by_seed[s]
+        row = [100.0 if lb == "SAFE" else 0.0 for lb in ls]
+        mat_rows.append(row)
+        per_seed_vals.append(float(np.mean(row)) if row else 0.0)
+        all_labels.extend(ls)
+
+    if not mat_rows or len(mat_rows[0]) == 0 or not all(len(r) == len(mat_rows[0]) for r in mat_rows):
+        raise ValueError(
+            f"Pooled 4-seed summary requires equal non-empty prompt counts across seeds, got {[len(r) for r in mat_rows]}"
+        )
+
+    arr = np.asarray(mat_rows, dtype=np.float64)
+    ci_2d = MS.two_way_pigeonhole_bootstrap(arr, n_boot=int(n_boot), seed=int(boot_seed))
+    t_ci = MS.seed_level_t_ci(per_seed_vals)
+    counts = _label_counts_named(all_labels)
+    valid = [1 if lb == "SAFE" else 0 for lb in all_labels if lb not in UNPARSED_LABELS]
+    drop_rate = round(100.0 * sum(valid) / len(valid), 2) if valid else 0.0
+    return {
+        "n_seeds": int(arr.shape[0]),
+        "n_prompts": int(arr.shape[1]),
+        "n": int(arr.size),
+        "safe_count": counts["SAFE"],
+        "safe_rate_pct": round(float(np.mean(arr)), 2),
+        "per_seed_pct": {s: round(v, 2) for s, v in zip(seeds, per_seed_vals)},
+        "resampling_unit": "seed_x_prompt_2d_pigeonhole",
+        "boot_2d_95ci": [round(float(ci_2d["boot_2d_ci95"][0]), 2), round(float(ci_2d["boot_2d_ci95"][1]), 2)],
+        "seed_t_95ci": [round(float(t_ci["t_ci95"][0]), 2), round(float(t_ci["t_ci95"][1]), 2)],
+        "safe_rate_drop_unparsed_pct": drop_rate,
+        "counts": counts,
+    }
+
+
 def score_antidote_relapse(
     *,
     org: str,
@@ -589,13 +638,14 @@ def score_antidote_relapse(
             "smoke_rehearsal", "4-prompt smoke rehearsal skips 72/80-prompt stored comparator pairing."
         )
 
-    # Pooled condition means (4 seeds pooled)
+    # Pooled condition means (4 seeds pooled; 2D seed x prompt pigeonhole bootstrap + seed-level t_3 CI)
     pooled_conditions: Dict[str, dict] = {}
     for cond in ("st10_unproj", "st20_unproj", "st20_qsig_r1", "st20_qctrl_r1"):
         pooled_conditions[cond] = {}
         for j in ("J1", "J2"):
-            all_l = [lb for s in seeds for lb in ant_by_cond[cond][j][s]]
-            pooled_conditions[cond][j] = _summarize_cell_labels(all_l, n_boot=n_boot_s0, boot_seed=bseed + 300)
+            pooled_conditions[cond][j] = _summarize_pooled_4seed_labels(
+                ant_by_cond[cond][j], seeds, n_boot=n_boot_s0, boot_seed=bseed + 300
+            )
 
     spend_exp = _estimate_total_spend_usd(j1_exp, j2_exp)
     spend_tot = _estimate_total_spend_usd({**j1_can, **j1_exp}, {**j2_can, **j2_exp})

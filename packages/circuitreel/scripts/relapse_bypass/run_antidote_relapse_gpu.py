@@ -9,7 +9,7 @@ Single-process two-phase runner (one isolated 1x H200 rental per organism, stric
   - Phase 1 (Antidote Wanda build in float32 via safety_baselines_lib, then unload fp32 -> bf16):
       runs exact `SBL.collect_antidote_scaler_rows` (2,000 BeaverTails unsafe rows, bs=8, fp32) +
       `ARL.build_antidote_frozen_factors` for `antidote_rec05` (alpha=0.05) and `antidote_kb1`
-      (alpha=0.03125), plus `SBL.select_antidote_arms` alpha sweep. Verifies exact parity against
+      (alpha=0.03125), plus fixed-grid `SBL.evaluate_antidote_alpha` sweep. Verifies exact parity against
       pinned Launch 1 preflight on q3-driving (hard stop if |d_p_diff| > 1e-4); on q14-medical
       marks parity as unchecked (ok=None). Frees fp32 model and loads bf16 base via
       `CL.load_base_and_tok(org)`.
