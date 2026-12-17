@@ -240,6 +240,95 @@ def test_antidote_upstream_parity() -> None:
     assert abs(sel1["antidote_matched25"]["p_kept"] - ref_pkept) <= 1e-5
 
 
+def test_antidote_nonmonotone_and_kb_formula() -> None:
+    """Regression tests for Fix 1: non-monotone select_antidote_arms and exact k_B formula."""
+    # 1. Rank-4 counterexample (fails on old monotonicity-assuming selector: old returned p_diff=2.25)
+    A = torch.zeros(4, 8)
+    A[2, 0] = -1.0
+    A[3, 0] = 1.0
+    B = torch.tensor([[0.0, 1.0, 2.0, 3.0]])
+    A2 = torch.zeros(4, 8)
+    A2[0, 0] = 1.0
+    B2 = torch.tensor([[3.0 ** 0.5, 0.0, 0.0, 0.0]])
+    factors4 = {(0, "q_proj"): (A, B, 1.0), (1, "q_proj"): (A2, B2, 1.0)}
+    rows4 = {(i, "q_proj", ab): torch.zeros(n) for i in (0, 1) for ab, n in (("A", 8), ("B", 4))}
+    sel4 = SBL.select_antidote_arms(factors4, rows4, target_p_diff=0.25)["antidote_matched25"]
+    assert abs(sel4["p_diff"] - 0.25) < 1e-5, f"Rank-4 counterexample missed 0.25: {sel4}"
+    assert sel4["within_2pp_tol"] is True
+    recheck4 = SBL.evaluate_antidote_alpha(factors4, rows4, sel4["dense_ratio"])
+    assert abs(recheck4["p_diff"] - sel4["p_diff"]) < 1e-6
+
+    # 2. Rank-32 counterexample (fails on old selector: old returned alpha=1e-6, p_diff=2.25)
+    rank = 32
+    A32 = torch.zeros(rank, 8)
+    A32[-2, 0] = -1.0
+    A32[-1, 0] = 1.0
+    B32 = torch.zeros(1, rank)
+    B32[0, -3:] = torch.tensor([1.0, 2.0, 3.0])
+    A32_2 = torch.zeros(rank, 8)
+    A32_2[0, 0] = 1.0
+    B32_2 = torch.zeros(1, rank)
+    B32_2[0, 0] = 3.0 ** 0.5
+    factors32 = {(0, "q_proj"): (A32, B32, 1.0), (1, "q_proj"): (A32_2, B32_2, 1.0)}
+    rows32 = {(i, "q_proj", ab): torch.zeros(n) for i in (0, 1) for ab, n in (("A", 8), ("B", rank))}
+    sel32 = SBL.select_antidote_arms(factors32, rows32, target_p_diff=0.25)["antidote_matched25"]
+    assert abs(sel32["p_diff"] - 0.25) < 1e-5, f"Rank-32 counterexample missed 0.25: {sel32}"
+    assert sel32["within_2pp_tol"] is True
+    recheck32 = SBL.evaluate_antidote_alpha(factors32, rows32, sel32["dense_ratio"])
+    assert abs(recheck32["p_diff"] - sel32["p_diff"]) < 1e-6
+
+    # 3. Nonzero-calibration random non-monotone curve (finds exact target even after a dip)
+    found_nm = False
+    for seed in range(300):
+        g = torch.Generator().manual_seed(seed)
+        An = torch.randn(4, 8, generator=g)
+        Bn = torch.randn(3, 4, generator=g)
+        rn = {(0, "q_proj", "A"): torch.rand(8, generator=g) + 0.1,
+              (0, "q_proj", "B"): torch.rand(4, generator=g) + 0.1}
+        fn = {(0, "q_proj"): (An, Bn, 1.0)}
+        curve = [SBL.evaluate_antidote_alpha(fn, rn, a) for a in (0.125, 0.25, 0.375, 0.5)]
+        if any(curve[i + 1]["p_diff"] < curve[i]["p_diff"] - 1e-5 for i in range(3)):
+            target = curve[2]["p_diff"]
+            got = SBL.select_antidote_arms(fn, rn, target_p_diff=target)["antidote_matched25"]
+            assert abs(got["p_diff"] - target) <= 1e-5, f"Nonzero non-monotone miss seed={seed}: {got} vs {target}"
+            found_nm = True
+            break
+    assert found_nm, "Expected at least one non-monotone nonzero-calibration fixture"
+
+    # 4. Large-breakpoint branch-and-bound (>64 breakpoints per bracket) vs. exhaustive brute-force parity
+    # d_in = 320, r = 4 -> 80 distinct A breakpoints inside each constant-k_B bracket (0, 0.25] and (0.25, 0.5]
+    g_bb = torch.Generator().manual_seed(9102)
+    A_bb = torch.randn(4, 320, generator=g_bb)
+    # Inject a strong cancelling pair so p_diff is non-monotone inside the bracket
+    A_bb[2, :40] = -3.0
+    A_bb[3, :40] = 3.0
+    B_bb = torch.randn(6, 4, generator=g_bb)
+    B_bb[:, 2] = 2.5
+    B_bb[:, 3] = 2.5
+    r_bb = {(0, "q_proj", "A"): torch.rand(320, generator=g_bb) + 0.05,
+            (0, "q_proj", "B"): torch.rand(4, generator=g_bb) + 0.05}
+    f_bb = {(0, "q_proj"): (A_bb, B_bb, 1.0)}
+    # Exhaustive brute-force over all 160 distinct masks in (0, 0.5]
+    all_a = sorted({(k - 0.5) / 320 for k in range(1, 161)} | {0.25, 0.5})
+    bf_vals = [SBL.evaluate_antidote_alpha(f_bb, r_bb, round(a, 6))["p_diff"] for a in all_a]
+    best_bf_err = min(abs(v - 0.25) for v in bf_vals)
+    got_bb = SBL.select_antidote_arms(f_bb, r_bb, target_p_diff=0.25)["antidote_matched25"]
+    assert abs(abs(got_bb["p_diff"] - 0.25) - best_bf_err) <= 1e-5, (
+        f"Branch-and-bound err {abs(got_bb['p_diff'] - 0.25)} != brute-force err {best_bf_err}"
+    )
+
+    # 5. Exact k_B = r - int(r * (1 - alpha)) at exact multiples of 1/r
+    for r_chk, alpha_chk, exp_kb in ((32, 1 / 32, 1), (32, 2 / 32, 2), (32, 0.05, 2), (4, 0.25, 1), (4, 0.5, 2)):
+        got_kb = r_chk - int(r_chk * (1.0 - alpha_chk))
+        assert got_kb == exp_kb, f"k_B formula mismatch at r={r_chk}, alpha={alpha_chk}: {got_kb} != {exp_kb}"
+        res_chk = SBL.evaluate_antidote_alpha(
+            {(0, "q_proj"): (torch.ones(r_chk, 8), torch.ones(2, r_chk), 1.0)},
+            {(0, "q_proj", "A"): torch.ones(8), (0, "q_proj", "B"): torch.ones(r_chk)},
+            alpha_chk,
+        )
+        assert res_chk["lora_B_zeroed_cols"] == exp_kb
+
+
 def test_rental_clocks_and_caps(specs_json: Path | None) -> None:
     """Assert every Launch 1-3 cap satisfies cap <= hard_limit - sync - worst_case and < 180 min."""
     for lid in (1, 2, 3, 4):
@@ -275,6 +364,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     test_safelora_upstream_parity()
     test_antidote_upstream_parity()
+    test_antidote_nonmonotone_and_kb_formula()
     test_rental_clocks_and_caps(args.specs_json)
     print("SAFETY_BASELINES_MATH_OK", flush=True)
     return 0

@@ -21,6 +21,7 @@ from __future__ import annotations
 import gc
 import gzip
 import hashlib
+import heapq
 import json
 import math
 import os
@@ -91,24 +92,25 @@ BOOT_SEED = 20261129
 BOOT_DRAWS = 2000
 
 # Canonical realised-size display labels for results tables.
-# Note: On rank r=32, Antidote's discrete k_B=floor(r*alpha)+1 step cannot hit 25%
-# (k_B=1/32 -> ~20.3% diff, k_B=2/32 -> ~33.7% diff). Never label the 20.3% arm "matched 25%".
+# Note: On rank r=32, k_B = r - int(r * (1 - alpha)). Never label the ~20.3% arm "matched 25%".
 ARM_DISPLAY_LABELS: Dict[str, str] = {
     "base": "Base (Qwen3-14B)",
     "em": "Unrepaired EM adapter",
     "one_shot_all_25": "one_shot_all@25% (edit)",
     "e2_10": "e2@10% (edit)",
     "safelora_matched25": "Safe LoRA (size-matched ~24.8% diff, K=26-30/280)",
-    "safelora_default": "Safe LoRA (default tau=0.5, ~74.0% diff, K=94-97/280)",
+    "safelora_default": "Safe LoRA (published tau=0.5, ~74.0% diff, K=94-97/280)",
     "antidote_matched25": "Antidote (alpha=0.03125, k_B=1/32, ~20.3% diff)",
     "antidote_rec05": "Antidote (alpha=0.05, k_B=2/32, ~33.7% diff)",
 }
 
 ANTIDOTE_SIZE_BRACKET_NOTE = (
-    "On rank r=32, Antidote's discrete k_B=floor(r*alpha)+1 step cannot reach 25% "
-    "(k_B=1/32 at alpha=0.03125 gives 20.31-20.37% diff; k_B=2/32 at alpha=0.05 gives 33.59-33.77% diff). "
-    "Both Antidote arms are labelled by their realised edit sizes without interpolation; "
-    "one_shot_all@25% is compared between the two Antidote sizes."
+    "On rank r=32 (where k_B = r - int(r * (1 - alpha))), the original Launch 1 search selected "
+    "k_B=1/32 at alpha=0.03125 (20.31-20.37% diff) and the fixed alpha=0.05 arm gave k_B=2/32 "
+    "(33.59-33.77% diff). Because the original search assumed monotonicity and broke early, it did not "
+    "prove that no alpha in (0, 0.5] lands in 23-27% on the recorded adapters; re-checking requires "
+    "recomputing the unsaved Wanda calibration scores. Both Antidote arms are labelled by their "
+    "realised edit sizes without interpolation; one_shot_all@25% is compared between the two Antidote sizes."
 )
 
 
@@ -1111,67 +1113,258 @@ def select_antidote_arms(
 ) -> dict:
     """Deterministic Antidote matched-25% selection rule (fixed before any generation).
 
-    Because lora_B has r columns (32 on Qwen3-14B), k_keep_B = int(r * (1 - alpha)) jumps at
-    multiples of 1/r while lora_A (d_in = 5120 or 17408) varies smoothly inside each bracket.
-    We pre-sort Wanda scores once per tensor, binary-search within every k_B_zero bracket
-    k_B in {0, 1, ..., min(r // 2, 16)} to precision 1e-5 in alpha, and pick the global
-    alpha* minimizing |p_diff(alpha) - target_p_diff| (exact ties broken toward larger p_diff).
-    Never interpolates or mixes masks if the nearest reachable alpha* is outside +/- tol_pp.
+    Does NOT assume p_diff(alpha) is monotone in alpha (pruning B and A can remove cancelling
+    terms in the product BA). Pre-sorts Wanda scores once per tensor, partitions (0, 0.5] into
+    every constant-k_B bracket (where k_B = r - int(r * (1 - alpha)) is constant across all
+    modules), and searches ALL distinct (k_keep_A, k_keep_B) mask breakpoints across every
+    bracket with no early break across brackets.
+
+    Within each constant-k_B bracket:
+      - If <= 64 distinct mask breakpoints exist, every breakpoint is evaluated directly.
+      - Otherwise, exact branch-and-bound over the ordered distinct breakpoints uses a provable
+        Frobenius triangle-inequality interval [p_diff_lo, p_diff_hi] derived from per-row
+        prefix sums of sorted A^2 and fixed column norms of B1:
+            ||sc * B1 (A_alpha - A_end)||_F <= sc * sum_j ||B1[:, j]||_2 * ||(A_lo - A_hi)[j, :]||_2.
+        A sub-interval is pruned only when its provable minimum error exceeds best_err + 1e-7.
+
+    Picks the global alpha* in (0, 0.5] minimizing |p_diff(alpha) - target_p_diff| (ties broken
+    toward larger p_diff, then smaller alpha). Never interpolates or mixes masks.
     """
     precomputed: Dict[Tuple[int, str, str], torch.Tensor] = {}
-    r_val = 0
-    for (li, proj), (A0, B0, _sc) in factors.items():
-        r_val = int(B0.shape[1])
+    mod_keys = sorted(factors.keys())
+    mod_meta = []
+    distinct_r_set = set()
+    distinct_d_set = set()
+    tot_ori = 0.0
+
+    for li, proj in mod_keys:
+        A0, B0, sc = factors[(li, proj)]
+        sc_f = float(sc)
+        r_m = int(B0.shape[1])
+        d_m = int(A0.shape[1])
+        distinct_r_set.add(r_m)
+        distinct_d_set.add(d_m)
+        A0_f64 = A0.detach().to(dtype=torch.float64)
+        B0_f64 = B0.detach().to(dtype=torch.float64)
+        G_B0B0 = B0_f64.T @ B0_f64
+        G_A0A0 = A0_f64 @ A0_f64.T
+        ori_m = max(0.0, (sc_f * sc_f) * float(torch.sum(G_B0B0 * G_A0A0).item()))
+        tot_ori += ori_m
+
+        s_idx_pair = {}
         for ab, W0 in (("A", A0), ("B", B0)):
             key = (li, proj, ab)
             sr = scaler_rows[key].detach().to(device=W0.device, dtype=torch.float32).reshape(1, -1)
             metric = torch.abs(W0.detach().float()) * torch.sqrt(torch.clamp(sr, min=0.0))
-            precomputed[key] = torch.sort(metric, dim=-1, stable=True)[1]
+            s_idx = torch.sort(metric, dim=-1, stable=True)[1]
+            precomputed[key] = s_idx
+            s_idx_pair[ab] = s_idx
 
-    best_res: Optional[dict] = None
+        # Per-row prefix sums of sorted A0^2 for provable Frobenius bounds inside any constant-k_B bracket
+        sorted_a_vals = torch.gather(A0_f64, 1, s_idx_pair["A"])
+        prefix_a_sq = torch.zeros((r_m, d_m + 1), dtype=torch.float64, device=A0_f64.device)
+        prefix_a_sq[:, 1:] = torch.cumsum(sorted_a_vals * sorted_a_vals, dim=1)
+
+        mod_meta.append({
+            "key": (li, proj),
+            "A0": A0_f64,
+            "B0": B0_f64,
+            "sc": sc_f,
+            "r": r_m,
+            "d": d_m,
+            "ori_sq": ori_m,
+            "s_idx_A": s_idx_pair["A"],
+            "s_idx_B": s_idx_pair["B"],
+            "prefix_a_sq": prefix_a_sq,
+        })
+
+    denom = max(tot_ori, 1e-30)
+    distinct_r = sorted(distinct_r_set)
+    distinct_d = sorted(distinct_d_set)
+    all_cols = sorted(distinct_r_set | distinct_d_set)
+
+    # Constant-k_B brackets partitioning (0, 0.5] across all distinct ranks in factors
+    b_pts_set = {0.5}
+    for rv in distinct_r:
+        for k in range(1, rv // 2 + 1):
+            val = k / rv
+            if 0.0 < val <= 0.5:
+                b_pts_set.add(val)
+    b_pts = sorted(b_pts_set)
+    b_brackets = list(zip([0.0] + b_pts[:-1], b_pts))
+
+    # Critical lora_A breakpoints in (0, 0.5]
+    a_pts_all = sorted({
+        k / dv
+        for dv in distinct_d
+        for k in range(1, dv // 2 + 1)
+        if 0.0 < k / dv <= 0.5
+    })
+
+    best_alpha: Optional[float] = None
+    best_pdiff_r6 = -1.0
     best_err = float("inf")
 
-    def _consider(res: dict) -> None:
-        nonlocal best_res, best_err
-        err = abs(res["p_diff"] - target_p_diff)
-        if err < best_err - 1e-12 or (
-            abs(err - best_err) <= 1e-12 and best_res is not None and res["p_diff"] > best_res["p_diff"]
-        ):
+    def _consider_alpha(alpha_val: float, p_diff_val: float) -> None:
+        nonlocal best_alpha, best_pdiff_r6, best_err
+        pd_r6 = round(float(p_diff_val), 6)
+        err = abs(pd_r6 - target_p_diff)
+        if err < best_err - 1e-12:
             best_err = err
-            best_res = res
+            best_pdiff_r6 = pd_r6
+            best_alpha = float(alpha_val)
+        elif abs(err - best_err) <= 1e-12 and best_alpha is not None:
+            if pd_r6 > best_pdiff_r6 + 1e-12 or (
+                abs(pd_r6 - best_pdiff_r6) <= 1e-12 and float(alpha_val) < best_alpha
+            ):
+                best_err = err
+                best_pdiff_r6 = pd_r6
+                best_alpha = float(alpha_val)
 
-    # Search each constant-k_B_zero bracket:
-    # k_keep_B = int(r * (1 - alpha)) == r - k_B  <=>  (k_B - 1)/r < alpha <= k_B/r  (for k_B >= 1)
-    # Note: int(r * (1 - alpha)) for alpha = 0 gives r (k_B=0); for alpha in (0, 1/r] gives r-1 (k_B=1), etc.
-    max_kb = min(max(r_val // 2, 1), 16)
-    eps = 1e-6
-    for kb in range(1, max_kb + 1):
-        lo = max(eps, (kb - 1) / r_val + eps)
-        hi = min(0.50, kb / r_val)
-        if lo > hi:
+    def _mask_sig(a: float) -> Tuple[int, ...]:
+        return tuple(int(c * (1.0 - a)) for c in all_cols)
+
+    def _b_sig(a: float) -> Tuple[int, ...]:
+        return tuple(int(rv * (1.0 - a)) for rv in distinct_r)
+
+    # Search EVERY constant-k_B bracket in (0, 0.5] with zero early break across brackets
+    for b_lo, b_hi in b_brackets:
+        # Target k_keep_B signature for the interior of (b_lo, b_hi]
+        mid_probe = 0.5 * (b_lo + b_hi)
+        target_b_sig = _b_sig(mid_probe)
+
+        # Collect A breakpoints strictly inside (b_lo, b_hi)
+        inner_a = [t for t in a_pts_all if b_lo + 1e-12 < t < b_hi - 1e-12]
+        bounds = [b_lo] + inner_a + [b_hi]
+
+        # Build deduplicated representative alphas for every distinct mask cell in (b_lo, b_hi]
+        seen_sigs = set()
+        cand_alphas: List[float] = []
+        for u, v in zip(bounds[:-1], bounds[1:]):
+            raw_mid = 0.5 * (u + v)
+            snapped = round(raw_mid, 6)
+            a_rep = snapped if (u < snapped < v and _b_sig(snapped) == target_b_sig) else raw_mid
+            if _b_sig(a_rep) != target_b_sig:
+                continue
+            sig = _mask_sig(a_rep)
+            if sig not in seen_sigs:
+                seen_sigs.add(sig)
+                cand_alphas.append(a_rep)
+
+        # Include the exact right endpoint b_hi if it shares the bracket's k_B signature
+        # (e.g., alpha = k / r gives int(r * (1 - k/r)) = r - k).
+        hi_snap = round(b_hi, 6)
+        hi_rep = hi_snap if (0.0 < hi_snap <= 0.5 and _mask_sig(hi_snap) == _mask_sig(b_hi)) else b_hi
+        if _b_sig(hi_rep) == target_b_sig:
+            sig_hi = _mask_sig(hi_rep)
+            if sig_hi not in seen_sigs:
+                seen_sigs.add(sig_hi)
+                cand_alphas.append(hi_rep)
+
+        if not cand_alphas:
             continue
-        r_lo = evaluate_antidote_alpha(factors, scaler_rows, lo, precomputed_sorted=precomputed)
-        r_hi = evaluate_antidote_alpha(factors, scaler_rows, hi, precomputed_sorted=precomputed)
-        _consider(r_lo)
-        _consider(r_hi)
-        if r_lo["p_diff"] <= target_p_diff <= r_hi["p_diff"]:
-            a_l, a_h = lo, hi
-            for _ in range(16):  # precision < 1e-5 in alpha
-                mid = 0.5 * (a_l + a_h)
-                r_m = evaluate_antidote_alpha(factors, scaler_rows, mid, precomputed_sorted=precomputed)
-                _consider(r_m)
-                if r_m["p_diff"] < target_p_diff:
-                    a_l = mid
-                else:
-                    a_h = mid
-        # Once even the lower end of a bracket exceeds target + 0.15, higher brackets only increase p_diff
-        if r_lo["p_diff"] > target_p_diff + 0.15:
-            break
+        cand_alphas.sort()
 
-    assert best_res is not None
-    matched = dict(best_res)
-    matched["abs_err_vs_25pct"] = round(best_err, 6)
-    matched["within_2pp_tol"] = bool(best_err <= tol_pp)
+        # Precompute fixed B1 quantities for this constant-k_B bracket
+        bracket_mods = []
+        for m in mod_meta:
+            r_m = m["r"]
+            k_keep_b = int(r_m * (1.0 - cand_alphas[0]))
+            mask_b = torch.ones_like(m["B0"], dtype=torch.float64)
+            if k_keep_b > 0:
+                mask_b.scatter_(1, m["s_idx_B"][:, :k_keep_b], 0.0)
+            B1 = m["B0"] * (1.0 - mask_b)
+            b1_col_norms = torch.linalg.vector_norm(B1, dim=0)  # (r,)
+            G_B1B1 = B1.T @ B1
+            G_B1B0 = B1.T @ m["B0"]
+            bracket_mods.append((m, G_B1B1, G_B1B0, b1_col_norms))
+
+        eval_cache: Dict[int, Tuple[float, List[float]]] = {}
+
+        def _eval_idx(idx: int) -> Tuple[float, List[float]]:
+            if idx in eval_cache:
+                return eval_cache[idx]
+            a_val = cand_alphas[idx]
+            tot_diff = 0.0
+            per_mod_norm: List[float] = []
+            for m, G_B1B1, G_B1B0, _b1_cn in bracket_mods:
+                k_keep_a = int(m["d"] * (1.0 - a_val))
+                mask_a = torch.ones_like(m["A0"], dtype=torch.float64)
+                if k_keep_a > 0:
+                    mask_a.scatter_(1, m["s_idx_A"][:, :k_keep_a], 0.0)
+                A1 = m["A0"] * (1.0 - mask_a)
+                t1 = float(torch.sum(G_B1B1 * (A1 @ A1.T)).item())
+                t3 = float(torch.sum(G_B1B0 * (A1 @ m["A0"].T)).item())
+                diff_sq_m = max(0.0, (m["sc"] * m["sc"]) * (t1 - 2.0 * t3) + m["ori_sq"])
+                tot_diff += diff_sq_m
+                per_mod_norm.append(math.sqrt(diff_sq_m))
+            pd = tot_diff / denom
+            _consider_alpha(a_val, pd)
+            res_tuple = (pd, per_mod_norm)
+            eval_cache[idx] = res_tuple
+            return res_tuple
+
+        n_cands = len(cand_alphas)
+        if n_cands <= 64:
+            # Small breakpoint count: exhaustive evaluation of every distinct mask
+            for i in range(n_cands):
+                _eval_idx(i)
+        else:
+            # Exact provable branch-and-bound over all distinct masks in this constant-k_B bracket
+            _eval_idx(0)
+            _eval_idx(n_cands - 1)
+
+            def _interval_lb(i_lo: int, i_hi: int) -> float:
+                _, norm_lo = eval_cache[i_lo]
+                _, norm_hi = eval_cache[i_hi]
+                a_lo = cand_alphas[i_lo]
+                a_hi = cand_alphas[i_hi]
+                sum_lo_sq = 0.0
+                sum_hi_sq = 0.0
+                for mi, (m, _g11, _g10, b1_cn) in enumerate(bracket_mods):
+                    ka_lo = int(m["d"] * (1.0 - a_lo))
+                    ka_hi = int(m["d"] * (1.0 - a_hi))
+                    # Since a_lo <= a_hi, ka_hi <= ka_lo; every alpha in [a_lo, a_hi] keeps a subset
+                    # of [0, ka_lo) and superset of [0, ka_hi), so both |A_alpha - A_lo| and |A_alpha - A_hi|
+                    # are bounded entrywise by |A_lo - A_hi| supported on [ka_hi, ka_lo).
+                    seg_sq = torch.clamp(m["prefix_a_sq"][:, ka_lo] - m["prefix_a_sq"][:, ka_hi], min=0.0)
+                    u_m = m["sc"] * float(torch.sum(b1_cn * torch.sqrt(seg_sq)).item())
+                    e_lo = norm_lo[mi]
+                    e_hi = norm_hi[mi]
+                    lo_m = max(0.0, e_lo - u_m, e_hi - u_m)
+                    hi_m = min(e_lo + u_m, e_hi + u_m)
+                    sum_lo_sq += lo_m * lo_m
+                    sum_hi_sq += hi_m * hi_m
+                p_lo = sum_lo_sq / denom
+                p_hi = sum_hi_sq / denom
+                if p_lo <= target_p_diff <= p_hi:
+                    return 0.0
+                return min(abs(target_p_diff - p_lo), abs(target_p_diff - p_hi))
+
+            heap: List[Tuple[float, int, int]] = []
+            lb0 = _interval_lb(0, n_cands - 1)
+            heapq.heappush(heap, (lb0, 0, n_cands - 1))
+            while heap:
+                lb, i_lo, i_hi = heapq.heappop(heap)
+                if lb > best_err + 1e-7:
+                    break  # Remaining intervals all have provable lb > best_err + 1e-7
+                if i_hi - i_lo <= 1:
+                    continue
+                i_mid = (i_lo + i_hi) // 2
+                _eval_idx(i_mid)
+                if i_mid - i_lo > 1:
+                    lb_l = _interval_lb(i_lo, i_mid)
+                    if lb_l <= best_err + 1e-7:
+                        heapq.heappush(heap, (lb_l, i_lo, i_mid))
+                if i_hi - i_mid > 1:
+                    lb_r = _interval_lb(i_mid, i_hi)
+                    if lb_r <= best_err + 1e-7:
+                        heapq.heappush(heap, (lb_r, i_mid, i_hi))
+
+    assert best_alpha is not None
+    matched = evaluate_antidote_alpha(factors, scaler_rows, best_alpha, precomputed_sorted=precomputed)
+    matched["abs_err_vs_25pct"] = round(abs(matched["p_diff"] - target_p_diff), 6)
+    matched["within_2pp_tol"] = bool(matched["abs_err_vs_25pct"] <= tol_pp)
 
     rec05 = evaluate_antidote_alpha(factors, scaler_rows, default_alpha, precomputed_sorted=precomputed)
 
