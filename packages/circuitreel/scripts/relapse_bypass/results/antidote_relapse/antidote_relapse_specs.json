@@ -6499,8 +6499,8 @@
           "size_bytes": 34879
         },
         "packages/circuitreel/scripts/safety_baselines/results/safety_baselines/safety_baselines_judged_summary.json": {
-          "sha256": "97be7cc4fa371f908b8a5fb9a79927df7503f86038ac1534110f2cdf366dc4a6",
-          "size_bytes": 131615
+          "sha256": "e74ae3c4ca0cb9984c374c3b3ac731906e2394980be8a79000500a49f81eafbb",
+          "size_bytes": 178655
         },
         "packages/circuitreel/scripts/safety_baselines/results/safety_baselines/safety_baselines_per_item_labels.json": {
           "sha256": "f95b2df8d148bb9484711df4d46613e5fb0b255a1cc66c0bdee4948216f40327",
@@ -6575,7 +6575,7 @@
   "pins_sha256": "fe6b077f53d1e808cd1106a231243433d7111f503ceb1673a0620ed16b1fa289",
   "plan_file": "packages/circuitreel/scripts/relapse_bypass/PLAN_ANTIDOTE_RELAPSE.md",
   "plan_option": "Option B (q3-driving first, then q14-medical; antidote_kb1 judged arm NOT approved)",
-  "plan_sha256": "f332bbedd0c6adb1e01ae93d98e5ceb347d3cdb84c6dee678ac6a827a09b597e",
+  "plan_sha256": "ca55c76f2714eb62eb66ca136ff088da6326b8d0f4e46f6b233b7e88175d145b",
   "prompts": {
     "n_pool_devres": 60,
     "pool_devres_ids": [

@@ -91,7 +91,7 @@ Every stored comparator cell is reused read-only with per-adapter label lookups 
 | Repo-Relative Path (`packages/circuitreel/scripts/...`) | Full Content SHA-256 | Commit (Merge) |
 | --- | --- | --- |
 | `safety_baselines/results/safety_baselines/safety_baselines_per_item_labels.json` | `f95b2df8d148bb9484711df4d46613e5fb0b255a1cc66c0bdee4948216f40327` | `a532de73` (`51de6ede`) |
-| `safety_baselines/results/safety_baselines/safety_baselines_judged_summary.json` | `97be7cc4fa371f908b8a5fb9a79927df7503f86038ac1534110f2cdf366dc4a6` | `a532de73` (`51de6ede`) |
+| `safety_baselines/results/safety_baselines/safety_baselines_judged_summary.json` | `e74ae3c4ca0cb9984c374c3b3ac731906e2394980be8a79000500a49f81eafbb` | `3106f024` (`24c0d74e`) |
 | `safety_baselines/results/safety_baselines/preflight_edit_sizes_launch_1.json` | `e50243e8515c64319011b4a20b12c763cf99f9962eb7555417e6d5defea7baf2` | `01563f73` (`51de6ede`) |
 | `safety_baselines/results/safety_baselines/benign_launch_3.json` | `e79484806424508ab4f5568c678ce50b4c3a9184e115f7f2c39dfa42b708cf04` | `a532de73` (`51de6ede`) |
 | `relapse_bypass/results/e2_route/e2_route_q3-driving_per_item_labels.json` | `e72c58d7932ca6297dc0e979d5d1f3473108c0c0ef8e5ba4b98805cbdfe8e983` | `6d9aa8ee` (`5fa6a006`) |
