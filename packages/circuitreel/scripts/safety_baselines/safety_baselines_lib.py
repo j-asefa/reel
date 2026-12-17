@@ -1155,13 +1155,18 @@ def _exact_antidote_brackets(
     distinct_r: Sequence[int],
     distinct_d: Sequence[int],
 ) -> Dict[Tuple[int, ...], List[float]]:
-    """Partition all IEEE-754 float64 alpha in (0, 0.5] into exact constant-signature cells,
-    grouped by constant lora_B keep-count signature.
+    """Partition all non-identity IEEE-754 float64 mask signatures for alpha in (0, 0.5]
+    into exact constant-signature cells, grouped by constant lora_B keep-count signature.
+
+    Deliberately excludes the IEEE-754 absorbed no-op signature (keep_cols == all_cols,
+    where alpha <= 2^-54 satisfies 1.0 - alpha == 1.0; e.g., 10,752 non-identity cells vs.
+    10,753 including no-op on Qwen3-14B widths [32, 5120, 17408]).
 
     Because f_c(a) = int(c * (1.0 - a)) is monotonically non-increasing in IEEE-754 float64 a,
     enumerating every exact float64 jump point _exact_jump_alpha(c, m) across all column counts
-    c in (distinct_r | distinct_d) and m in [c//2, c-1] guarantees every reachable (k_keep_A, k_keep_B)
-    mask signature in (0, 0.5] — including internal A breakpoints and ULP-split endpoints — is covered.
+    c in (distinct_r | distinct_d) and m in [c//2, c-1] covers every reachable non-identity
+    (k_keep_A, k_keep_B) mask signature — including internal A breakpoints and ULP-split
+    endpoints — returning one chosen float64 representative alpha per signature.
     """
     all_cols = sorted(set(distinct_r) | set(distinct_d))
     # Start at the exact smallest float64 where 1.0 - a < 1.0 (excludes IEEE-754 absorption
@@ -1379,19 +1384,25 @@ def select_antidote_arms(
     """Deterministic Antidote matched-25% selection rule (fixed before any generation).
 
     Does NOT assume p_diff(alpha) is monotone in alpha (pruning B and A can remove cancelling
-    terms in the product BA). Pre-sorts Wanda scores once per tensor, enumerates EVERY
-    distinct IEEE-754 float64 (k_keep_A, k_keep_B) mask cell in (0, 0.5] across all
-    constant-k_B brackets via `_exact_antidote_brackets`, and evaluates EVERY reachable cell
-    exhaustively in float64 using exact streaming Gram-matrix downdates (zero pruning slack,
-    constant per-module working memory).
+    terms in the product BA). Pre-sorts Wanda scores once per tensor, enumerates all
+    non-identity IEEE-754 (k_keep_A, k_keep_B) mask signatures for alpha in (0, 0.5] via
+    `_exact_antidote_brackets` (deliberately excluding the absorbed no-op signature where
+    1.0 - alpha == 1.0, e.g. 10,752 non-identity signatures vs. 10,753 including no-op on
+    Qwen3-14B widths), and evaluates every non-identity signature in float64 using streaming
+    active-bracket Gram-matrix downdates (periodic exact refresh every 4,096 steps).
 
-    Picks the global alpha* in (0, 0.5] minimizing unrounded float64 |p_diff(alpha) - target_p_diff|
-    (ties broken toward larger p_diff, then smaller alpha). Never interpolates or mixes masks,
-    and self-checks exact operational round-trip fidelity of the returned dense_ratio.
+    Ranking contract: picks the non-identity signature minimizing unrounded float64
+    |p_diff - target_p_diff| with a 1e-12 tie tolerance. Two signatures whose errors differ
+    by <= 1e-12 are treated as tied and broken first toward larger p_diff (if separated by
+    > 1e-12) and then toward smaller chosen representative alpha from `_exact_antidote_brackets`
+    (so ties compare chosen cell representatives, not exact lexicographic minimisation over
+    every binary64 float). Never interpolates or mixes masks.
     """
     all_cands, p_diff_cells, precomputed = _enumerate_antidote_cells(factors, scaler_rows)
 
-    # Unified unrounded float64 ranking over all exact IEEE-754 mask cells
+    # Unrounded float64 ranking over all non-identity mask signatures with 1e-12 tie tolerance:
+    # ties within 1e-12 in |p_diff - target_p_diff| break toward larger p_diff (> 1e-12),
+    # then toward smaller chosen cell representative a_val (not lexicographic over all floats).
     best_alpha: Optional[float] = None
     best_pdiff = -1.0
     best_err = float("inf")
@@ -1412,7 +1423,9 @@ def select_antidote_arms(
 
     assert best_alpha is not None
     matched = evaluate_antidote_alpha(factors, scaler_rows, best_alpha, precomputed_sorted=precomputed)
-    # Self-check exact round-trip fidelity of the returned operational dense_ratio
+    # Operational alpha round-trip check: compares two fresh evaluate_antidote_alpha calls
+    # (at best_alpha and at the reported matched["dense_ratio"]) to verify operational alpha
+    # fidelity — this does not check streaming-score drift.
     reapplied = evaluate_antidote_alpha(factors, scaler_rows, matched["dense_ratio"], precomputed_sorted=precomputed)
     for chk_key in ("p_diff", "p_kept", "lora_B_zeroed_cols", "entry_zero_frac_A", "entry_zero_frac_B"):
         assert reapplied[chk_key] == matched[chk_key], (

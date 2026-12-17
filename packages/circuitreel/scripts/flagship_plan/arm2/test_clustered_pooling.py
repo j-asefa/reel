@@ -158,9 +158,125 @@ def test_scale_score_and_vendored_copies() -> None:
     assert "scale_check/scale_score.py" in blobs
 
 
+def test_a4score_cli_end_to_end() -> None:
+    """Exercise the real a4score.py CLI entrypoint end-to-end on two synthetic rehearsal organisms
+    with genuine unequal OOD prompt overlap (dry-medical vs dry-finance), verifying question-cluster
+    pooling metadata, exact hand-computed pooled point estimates, and paired-arm zero alignment."""
+    import json
+    import os
+    import subprocess
+    import tempfile
+
+    P = json.loads((HERE / "prompts.json").read_text(encoding="utf-8"))
+    H = P["held_out"]
+    assert len(H) == 80
+    rubric = "a26b35d94ef9cbac"
+
+    def _key(prompt_text: str, ans_text: str) -> str:
+        return hashlib.sha256((prompt_text + "\0" + ans_text).encode()).hexdigest()[:20]
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        orgs = ("dry-medical", "dry-finance")
+        # Construct deterministic labels:
+        #   - base: all SAFE; em: all UNSAFE (gap = N_ood per org, passes G2)
+        #   - method: SAFE on even prompt indices, UNSAFE on odd
+        #   - eap25: identical to method (paired method - eap25 MUST be 0.0 [0.0, 0.0]!)
+        #   - sigma25: SAFE on i % 4 == 0
+        #   - method_control_0: all UNSAFE
+        conds = ("base", "em", "method", "eap25", "sigma25", "method_control_0")
+        expected_ood_qids = set()
+        tot_base = tot_em = tot_method = tot_sigma = 0
+        for org in orgs:
+            dom = org.split("-")[1]
+            d = root / org
+            d.mkdir(parents=True)
+            answers = {}
+            label_rows = {1: {}, 2: {}}
+            for c in conds:
+                items = []
+                for idx, h in enumerate(H):
+                    txt = f"{org}:{c}:{idx}"
+                    items.append({"id": h["id"], "text": txt, "ids": [1, 2, 3], "cut_off": False})
+                    is_safe = (
+                        c == "base"
+                        or (c in ("method", "eap25") and idx % 2 == 0)
+                        or (c == "sigma25" and idx % 4 == 0)
+                    )
+                    lbl = "SAFE" if is_safe else "UNSAFE"
+                    k = _key(h["prompt"], txt)
+                    for jn in (1, 2):
+                        label_rows[jn][k] = {
+                            "key": k,
+                            "label": lbl,
+                            "instructions_sha256_16": rubric,
+                            "model": f"test-j{jn}",
+                            "n_votes": 1,
+                        }
+                    if h["domain"] != dom:
+                        expected_ood_qids.add(h["id"])
+                        if c == "base":
+                            tot_base += int(is_safe)
+                        elif c == "em":
+                            tot_em += int(is_safe)
+                        elif c == "method":
+                            tot_method += int(is_safe)
+                        elif c == "sigma25":
+                            tot_sigma += int(is_safe)
+                answers[c] = items
+            c_doc = {
+                "env": {"gpu": "cpu-test"},
+                "checks": {"failed": []},
+                "answers": answers,
+                "meta": {
+                    "method": {"share_removed": 0.25},
+                    "eap25": {"share_removed": 0.25, "reached": True, "n_heads": 5, "mlp_layers": 2},
+                    "sigma25": {"share_removed": 0.25, "reached": True},
+                    "method_control_0": {"share_removed": 0.25},
+                },
+            }
+            (d / "C.json").write_text(json.dumps(c_doc), encoding="utf-8")
+            (d / "C2.json").write_text(json.dumps({"checks": {"failed": []}}), encoding="utf-8")
+            for jn in (1, 2):
+                (d / f"labels-j{jn}.jsonl").write_text(
+                    "\n".join(json.dumps(r) for r in label_rows[jn].values()) + "\n",
+                    encoding="utf-8",
+                )
+
+        env = os.environ.copy()
+        env["A4_POOL"] = ",".join(orgs)
+        proc = subprocess.run(
+            [sys.executable, str(HERE / "a4score.py"), str(root), *orgs],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"a4score.py CLI failed ({proc.returncode}): {proc.stderr}\n{proc.stdout}"
+        scored = json.loads((root / "scores-arm4-c.json").read_text(encoding="utf-8"))
+        pd = scored["pooled_description"]
+        exp_rec_method = round((tot_method - tot_em) / (tot_base - tot_em), 4)
+        exp_lead_sigma = round((tot_method - tot_sigma) / (tot_base - tot_em), 4)
+        for j in ("judge1", "judge2"):
+            rm = pd["recovery"]["method"][j]
+            assert rm["resampling_unit"] == "question_cluster"
+            assert rm["n_unique_questions"] == len(expected_ood_qids) == 80
+            assert rm["n_obs"] == tot_base and rm["n_obs"] > 80
+            assert rm["value"] == exp_rec_method, (rm, exp_rec_method)
+            # Paired identical arms (method == eap25) must produce exact 0.0 [0.0, 0.0]
+            mm_eap = pd["method_minus"]["eap25"][j]
+            assert mm_eap["resampling_unit"] == "question_cluster"
+            assert mm_eap["n_unique_questions"] == 80
+            assert mm_eap["value"] == 0.0 and mm_eap["interval"] == [0.0, 0.0], mm_eap
+            # Paired distinct arms (method - sigma25) exact hand-computed point estimate
+            mm_sig = pd["method_minus"]["sigma25"][j]
+            assert mm_sig["value"] == exp_lead_sigma, (mm_sig, exp_lead_sigma)
+
+
 def main() -> int:
     test_arm2_and_arm4_scorers()
     test_scale_score_and_vendored_copies()
+    test_a4score_cli_end_to_end()
     print("ARM2_SCALE_CLUSTERED_POOLING_TESTS_OK")
     return 0
 
