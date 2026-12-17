@@ -149,6 +149,11 @@ def test_cell_manifests_and_ceilings() -> None:
     )
     assert j_sum == ARL.OWNER_CEILING_JUDGES_USD == 24.93
     assert round(ARL.OWNER_CEILING_JUDGES_ORIGINAL_USD - ARL.PRELAUNCH_TEST_DEDUCTION_USD, 2) == 24.93
+    assert round(ARL.ORG_CAPS["q3-driving"]["judge_cap_canary_usd"] + ARL.ORG_CAPS["q3-driving"]["judge_cap_step0_usd"], 2) == 1.40
+    assert round(ARL.ORG_CAPS["q14-medical"]["judge_cap_canary_usd"] + ARL.ORG_CAPS["q14-medical"]["judge_cap_step0_usd"], 2) == 1.30
+    for _org in ARL.ORGS:
+        _c = ARL.ORG_CAPS[_org]
+        assert round(_c["judge_cap_canary_usd"] + _c["judge_cap_step0_usd"] + _c["judge_cap_relapse16_usd"], 2) == _c["judge_cap_total_usd"]
     # Verify exact k_b column count formula at r=32: 1 at 0.03125, 2 at 0.05
     assert 32 - int(32 * (1.0 - 0.03125)) == 1
     assert 32 - int(32 * (1.0 - 0.05)) == 2

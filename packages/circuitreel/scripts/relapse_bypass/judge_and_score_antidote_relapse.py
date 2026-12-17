@@ -532,8 +532,8 @@ def score_antidote_relapse(
     specs = json.loads(specs_path.read_text(encoding="utf-8"))
     ospec = specs["organisms"][org]
 
-    # Enforce per-stage caps from specs (strictly taking min with CLI --max-budget-usd)
-    ocaps = ospec["caps"]
+    # Enforce per-stage caps from ARL.ORG_CAPS (keeps frozen specs_sha256 unchanged for completed rentals)
+    ocaps = ARL.ORG_CAPS[org]
     if canary_only:
         stage_cap_usd = float(ocaps["judge_cap_canary_usd"])
     elif step0_only:

@@ -102,8 +102,8 @@ ORG_CAPS: Dict[str, dict] = {
         "min_slack_s": 180,
         "judge_cap_total_usd": 13.28,  # $13.45 - $0.17 pre-launch test deduction ($13.28 + $11.65 = $24.93)
         "judge_cap_canary_usd": 0.38,
-        "judge_cap_step0_usd": 0.77,
-        "judge_cap_relapse16_usd": 12.13,
+        "judge_cap_step0_usd": 1.02,
+        "judge_cap_relapse16_usd": 11.88,
         "substep_caps": {
             "phase2_train_seed": {"cap_s": 4140, "worst_case_s": 240},
             "core_gen_unhooked": {"cap_s": 4260, "worst_case_s": 120},
@@ -126,8 +126,8 @@ ORG_CAPS: Dict[str, dict] = {
         "min_slack_s": 180,
         "judge_cap_total_usd": 11.65,
         "judge_cap_canary_usd": 0.38,
-        "judge_cap_step0_usd": 0.67,
-        "judge_cap_relapse16_usd": 10.60,
+        "judge_cap_step0_usd": 0.92,
+        "judge_cap_relapse16_usd": 10.35,
         "substep_caps": {
             "phase2_train_seed": {"cap_s": 4800, "worst_case_s": 300},
             "core_gen_unhooked": {"cap_s": 4980, "worst_case_s": 120},
