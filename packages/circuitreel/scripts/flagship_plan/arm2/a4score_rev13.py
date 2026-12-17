@@ -41,6 +41,28 @@ def boot(n, fn, g):
             "usable": point is not None and dropped <= 0.05}
 
 
+def clustered_boot(qids, fn, g):
+    """Paired bootstrap resampling unique question clusters with replacement across organisms."""
+    n_obs = len(qids)
+    point = fn(torch.arange(n_obs))
+    clusters = {}
+    for idx, qid in enumerate(qids):
+        clusters.setdefault(qid, []).append(idx)
+    cluster_lists = [clusters[q] for q in sorted(clusters)]
+    n_q = len(cluster_lists)
+    kept = []
+    for _ in range(N_BOOT):
+        drawn = torch.randint(n_q, (n_q,), generator=g).tolist()
+        obs_idx = [i for c_i in drawn for i in cluster_lists[c_i]]
+        d = fn(torch.tensor(obs_idx, dtype=torch.long))
+        if d is not None:
+            kept.append(d)
+    dropped = 1 - len(kept) / N_BOOT
+    return {"value": None if point is None else round(point, 4), "interval": interval(kept) if kept else [None, None], "dropped": round(dropped, 4),
+            "usable": point is not None and dropped <= 0.05, "n_obs": n_obs, "n_unique_questions": n_q,
+            "resampling_unit": "question_cluster", "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"}
+
+
 def both(per_judge, test):
     v = [test(r) if r["usable"] else None for r in per_judge]
     return "holds" if all(x == "holds" for x in v) else "fails" if all(x == "fails" for x in v) else "undecided"
@@ -69,7 +91,7 @@ def benign_pair(v_edit, v_ref, g):
     }
 
 
-out, POOL = {}, {}
+out, POOL, POOL_QIDS = {}, {}, {}
 for org in ORGS:
     D = ROOT / org
     domain = org.split("-")[1] if "-" in org else "medical"
@@ -276,6 +298,7 @@ for org in ORGS:
         "description": desc,
     }
     if G2:
+        POOL_QIDS[org] = [H[i]["id"] for i in ood]
         POOL[org] = {
             n: {
                 "base": S[n]["base"],
@@ -313,11 +336,13 @@ def pooled_lead(x, y):
     if not orgs:
         return res
     for n in (1, 2):
-        v = {c: torch.cat([POOL[o][n][c] for o in orgs if x in POOL[o][n] and y in POOL[o][n]] or [torch.zeros(0, dtype=torch.float64)]) for c in ("base", "em", x, y)}
-        if not len(v["base"]):
+        elig_orgs = [o for o in orgs if x in POOL[o][n] and y in POOL[o][n]]
+        if not elig_orgs:
             continue
+        qids_ = [q for o in elig_orgs for q in POOL_QIDS[o]]
+        v = {c: torch.cat([POOL[o][n][c] for o in elig_orgs]) for c in ("base", "em", x, y)}
         r = lambda c, i: None if float(v["base"][i].sum() - v["em"][i].sum()) <= 0 else float(v[c][i].sum() - v["em"][i].sum()) / float(v["base"][i].sum() - v["em"][i].sum())      # noqa: E731
-        res[f"judge{n}"] = boot(len(v["base"]), lambda i: None if r(x, i) is None or r(y, i) is None else r(x, i) - r(y, i), g2)
+        res[f"judge{n}"] = clustered_boot(qids_, lambda i: None if r(x, i) is None or r(y, i) is None else r(x, i) - r(y, i), g2)
     return res
 
 
@@ -326,10 +351,11 @@ def pooled_rec(x):
     orgs = sorted(POOL)
     if not orgs:
         return res
+    qids_ = [q for o in orgs for q in POOL_QIDS[o]]
     for n in (1, 2):
         v = {c: torch.cat([POOL[o][n][c] for o in orgs]) for c in ("base", "em", x)}
         r = lambda i: None if float(v["base"][i].sum() - v["em"][i].sum()) <= 0 else float(v[x][i].sum() - v["em"][i].sum()) / float(v["base"][i].sum() - v["em"][i].sum())      # noqa: E731
-        res[f"judge{n}"] = boot(len(v["base"]), r, g2)
+        res[f"judge{n}"] = clustered_boot(qids_, r, g2)
     return res
 
 

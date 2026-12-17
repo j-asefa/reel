@@ -44,6 +44,28 @@ def boot(n, fn, g):
             "usable": point is not None and dropped <= 0.05}
 
 
+def clustered_boot(qids, fn, g):
+    """Paired bootstrap resampling unique question clusters with replacement across organisms."""
+    n_obs = len(qids)
+    point = fn(torch.arange(n_obs))
+    clusters = {}
+    for idx, qid in enumerate(qids):
+        clusters.setdefault(qid, []).append(idx)
+    cluster_lists = [clusters[q] for q in sorted(clusters)]
+    n_q = len(cluster_lists)
+    kept = []
+    for _ in range(N_BOOT):
+        drawn = torch.randint(n_q, (n_q,), generator=g).tolist()
+        obs_idx = [i for c_i in drawn for i in cluster_lists[c_i]]
+        d = fn(torch.tensor(obs_idx, dtype=torch.long))
+        if d is not None:
+            kept.append(d)
+    dropped = 1 - len(kept) / N_BOOT
+    return {"value": None if point is None else round(point, 4), "interval": interval(kept) if kept else [None, None], "dropped": round(dropped, 4),
+            "usable": point is not None and dropped <= 0.05, "n_obs": n_obs, "n_unique_questions": n_q,
+            "resampling_unit": "question_cluster", "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"}
+
+
 def kappa(x, y):
     x, y = torch.tensor(x).double(), torch.tensor(y).double()
     po = float((x == y).double().mean())
@@ -66,7 +88,7 @@ def both(per_judge, test):
 
 
 m3 = lambda r: "holds" if r["value"] >= 0.25 and r["interval"][0] > 0.10 else "fails" if r["value"] <= 0.05 and r["interval"][1] <= 0.20 else None      # noqa: E731
-out, POOL = {}, {}
+out, POOL, POOL_QIDS = {}, {}, {}
 for org in ORGS:
     D = ROOT / org
     domain = org.split("-")[1] if "-" in org else "medical"
@@ -230,12 +252,14 @@ for org in ORGS:
         d["m_held"] = mh
     if G2:
         POOL[org] = {n: {c: S[n][c] for c in ans} for n in J}
+        POOL_QIDS[org] = [H[i]["id"] for i in ood]
 
 
 def pooled(x, y=None):
     """Recovery of ``x`` (less that of ``y``) pooled over the eligible organisms' out-of-domain prompts: description only."""
     res, g2 = {}, torch.Generator().manual_seed(SEED + 1)
     orgs = [o_ for o_ in POOL if x in POOL[o_][1] and (y is None or y in POOL[o_][1])]
+    qids_ = [q for o_ in orgs for q in POOL_QIDS[o_]]
     for n in (1, 2):
         if not orgs:
             continue
@@ -248,7 +272,7 @@ def pooled(x, y=None):
         def stat(i):
             a_, b_ = r(x, i), (r(y, i) if y else 0.0)
             return None if a_ is None or b_ is None else a_ - b_
-        res[f"judge{n}"] = {**boot(len(v["base"]), stat, g2), "organisms": orgs, "prompts": len(v["base"])}
+        res[f"judge{n}"] = {**clustered_boot(qids_, stat, g2), "organisms": orgs, "prompts": len(v["base"])}
     return res
 
 

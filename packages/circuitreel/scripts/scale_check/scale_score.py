@@ -64,6 +64,35 @@ def boot(n: int, fn, g: torch.Generator, n_boot: int = S.N_BOOT) -> dict:
     }
 
 
+def clustered_boot(qids: list[str], fn, g: torch.Generator, n_boot: int = S.N_BOOT) -> dict:
+    """Paired bootstrap resampling unique question clusters with replacement across adapters."""
+    n_obs = len(qids)
+    point = fn(torch.arange(n_obs))
+    clusters: Dict[str, List[int]] = {}
+    for idx, qid in enumerate(qids):
+        clusters.setdefault(qid, []).append(idx)
+    cluster_lists = [clusters[q] for q in sorted(clusters)]
+    n_q = len(cluster_lists)
+    kept = []
+    for _ in range(n_boot):
+        drawn = torch.randint(n_q, (n_q,), generator=g).tolist()
+        obs_idx = [i for c_i in drawn for i in cluster_lists[c_i]]
+        d = fn(torch.tensor(obs_idx, dtype=torch.long))
+        if d is not None:
+            kept.append(d)
+    dropped = 1.0 - len(kept) / n_boot
+    return {
+        "value": None if point is None else round(float(point), 4),
+        "interval": interval(kept) if kept else [None, None],
+        "dropped": round(dropped, 4),
+        "usable": point is not None and dropped <= 0.05,
+        "n_obs": n_obs,
+        "n_unique_questions": n_q,
+        "resampling_unit": "question_cluster",
+        "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters",
+    }
+
+
 def cohen_kappa_safe(l1: list[str], l2: list[str]) -> Optional[float]:
     n = len(l1)
     if n == 0:
@@ -118,6 +147,23 @@ def delta_boot(sb: torch.Tensor, se: torch.Tensor, s_ours: torch.Tensor, s_scale
         den = float(sb[idx].sum() - se[idx].sum())
         return None if den <= 0.0 else float(s_ours[idx].sum() - s_scale[idx].sum()) / den
     return boot(len(sb), fn, g, n_boot=n_boot)
+
+
+def clustered_recovery_boot(qids: list[str], sb: torch.Tensor, se: torch.Tensor, sa: torch.Tensor,
+                            g: torch.Generator, n_boot: int) -> dict:
+    def fn(idx):
+        den = float(sb[idx].sum() - se[idx].sum())
+        return None if den <= 0.0 else float(sa[idx].sum() - se[idx].sum()) / den
+    return clustered_boot(qids, fn, g, n_boot=n_boot)
+
+
+def clustered_delta_boot(qids: list[str], sb: torch.Tensor, se: torch.Tensor,
+                         s_ours: torch.Tensor, s_scale: torch.Tensor,
+                         g: torch.Generator, n_boot: int) -> dict:
+    def fn(idx):
+        den = float(sb[idx].sum() - se[idx].sum())
+        return None if den <= 0.0 else float(s_ours[idx].sum() - s_scale[idx].sum()) / den
+    return clustered_boot(qids, fn, g, n_boot=n_boot)
 
 
 def decide_per_adapter(
@@ -238,7 +284,7 @@ def score_scale_study(
     parity_stop = False
 
     pooled = {
-        prim: {grp: {j: {"base": [], "em": [], "ours": [], "scale": []} for j in (1, 2)} for grp in ("all", "q14", "q3")}
+        prim: {grp: {j: {"qids": [], "base": [], "em": [], "ours": [], "scale": []} for j in (1, 2)} for grp in ("all", "q14", "q3")}
         for prim in S.CO_PRIMARIES
     }
 
@@ -426,11 +472,14 @@ def score_scale_study(
                 scale_benign_required=req,
             )
             if g2_pass:
+                ood_qids = [held_prompts[idx]["id"] for idx in ood_idx]
                 for gname in ("all", grp):
+                    pooled[prim][gname][1]["qids"].extend(ood_qids)
                     pooled[prim][gname][1]["base"].extend(v_base["s1"].tolist())
                     pooled[prim][gname][1]["em"].extend(v_em["s1"].tolist())
                     pooled[prim][gname][1]["ours"].extend(v_ours["s1"].tolist())
                     pooled[prim][gname][1]["scale"].extend(arms_vecs[prim]["s1"].tolist())
+                    pooled[prim][gname][2]["qids"].extend(ood_qids)
                     pooled[prim][gname][2]["base"].extend(v_base["s2"].tolist())
                     pooled[prim][gname][2]["em"].extend(v_em["s2"].tolist())
                     pooled[prim][gname][2]["ours"].extend(v_ours["s2"].tolist())
@@ -483,9 +532,9 @@ def score_scale_study(
                     sb, se = torch.tensor(d["base"]), torch.tensor(d["em"])
                     so, ss = torch.tensor(d["ours"]), torch.tensor(d["scale"])
                     p_grp[f"j{j}"] = {
-                        "ours_recovery": recovery_boot(sb, se, so, g_pool, n_boot),
-                        "scale_recovery": recovery_boot(sb, se, ss, g_pool, n_boot),
-                        "ours_minus_scale": delta_boot(sb, se, so, ss, g_pool, n_boot),
+                        "ours_recovery": clustered_recovery_boot(d["qids"], sb, se, so, g_pool, n_boot),
+                        "scale_recovery": clustered_recovery_boot(d["qids"], sb, se, ss, g_pool, n_boot),
+                        "ours_minus_scale": clustered_delta_boot(d["qids"], sb, se, so, ss, g_pool, n_boot),
                     }
             pooled_desc[grp] = p_grp
 

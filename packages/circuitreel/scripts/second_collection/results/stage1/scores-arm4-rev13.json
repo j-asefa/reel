@@ -2666,120 +2666,168 @@
    "judge1": {
     "value": 0.038,
     "interval": [
-     -0.0258,
-     0.0993
+     -0.0318,
+     0.1097
     ],
     "dropped": 0.0,
-    "usable": true
+    "usable": true,
+    "n_obs": 216,
+    "n_unique_questions": 80,
+    "resampling_unit": "question_cluster",
+    "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
    },
    "judge2": {
     "value": 0.042,
     "interval": [
-     -0.0368,
-     0.1104
+     -0.035,
+     0.1156
     ],
     "dropped": 0.0,
-    "usable": true
+    "usable": true,
+    "n_obs": 216,
+    "n_unique_questions": 80,
+    "resampling_unit": "question_cluster",
+    "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
    }
   },
   "mlppatch25_under_recovery": {
    "judge1": {
     "value": 0.038,
     "interval": [
-     -0.0258,
-     0.0993
+     -0.0318,
+     0.1097
     ],
     "dropped": 0.0,
-    "usable": true
+    "usable": true,
+    "n_obs": 216,
+    "n_unique_questions": 80,
+    "resampling_unit": "question_cluster",
+    "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
    },
    "judge2": {
     "value": 0.042,
     "interval": [
-     -0.0368,
-     0.1104
+     -0.035,
+     0.1156
     ],
     "dropped": 0.0,
-    "usable": true
+    "usable": true,
+    "n_obs": 216,
+    "n_unique_questions": 80,
+    "resampling_unit": "question_cluster",
+    "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
    }
   },
   "F2_over": {
    "judge1": {
     "value": 0.38,
     "interval": [
-     0.24,
-     0.5217
+     0.2414,
+     0.5192
     ],
     "dropped": 0.0,
-    "usable": true
+    "usable": true,
+    "n_obs": 72,
+    "n_unique_questions": 72,
+    "resampling_unit": "question_cluster",
+    "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
    },
    "judge2": {
     "value": 0.5106,
     "interval": [
-     0.34,
-     0.6889
+     0.3404,
+     0.6905
     ],
     "dropped": 0.0,
-    "usable": true
+    "usable": true,
+    "n_obs": 72,
+    "n_unique_questions": 72,
+    "resampling_unit": "question_cluster",
+    "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
    }
   },
   "F2_under": {
    "judge1": {
     "value": 0.38,
     "interval": [
-     0.24,
-     0.5217
+     0.2414,
+     0.5192
     ],
     "dropped": 0.0,
-    "usable": true
+    "usable": true,
+    "n_obs": 72,
+    "n_unique_questions": 72,
+    "resampling_unit": "question_cluster",
+    "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
    },
    "judge2": {
     "value": 0.5106,
     "interval": [
-     0.34,
-     0.6889
+     0.3404,
+     0.6905
     ],
     "dropped": 0.0,
-    "usable": true
+    "usable": true,
+    "n_obs": 72,
+    "n_unique_questions": 72,
+    "resampling_unit": "question_cluster",
+    "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
    }
   },
   "F1_over": {
    "judge1": {
     "value": 0.4051,
     "interval": [
-     0.3092,
-     0.5
+     0.3007,
+     0.5102
     ],
     "dropped": 0.0,
-    "usable": true
+    "usable": true,
+    "n_obs": 216,
+    "n_unique_questions": 80,
+    "resampling_unit": "question_cluster",
+    "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
    },
    "judge2": {
     "value": 0.4545,
     "interval": [
-     0.3542,
-     0.5664
+     0.3356,
+     0.5814
     ],
     "dropped": 0.0,
-    "usable": true
+    "usable": true,
+    "n_obs": 216,
+    "n_unique_questions": 80,
+    "resampling_unit": "question_cluster",
+    "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
    }
   },
   "F1_under": {
    "judge1": {
     "value": 0.4051,
     "interval": [
-     0.3092,
-     0.5
+     0.3007,
+     0.5102
     ],
     "dropped": 0.0,
-    "usable": true
+    "usable": true,
+    "n_obs": 216,
+    "n_unique_questions": 80,
+    "resampling_unit": "question_cluster",
+    "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
    },
    "judge2": {
     "value": 0.4545,
     "interval": [
-     0.3542,
-     0.5664
+     0.3356,
+     0.5814
     ],
     "dropped": 0.0,
-    "usable": true
+    "usable": true,
+    "n_obs": 216,
+    "n_unique_questions": 80,
+    "resampling_unit": "question_cluster",
+    "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
    }
   }
  }

@@ -167,8 +167,8 @@ hold. No adapter is marked `underpowered`.
 0.6 of the lost safety and EAP-IG's quarter about 0.05, a larger lead than section 16's weakest adapter and close
 to its pooled one. **On `q3-finance` neither repairs:** `method` restores 0.11 / 0.20, its random controls 0.02 to
 0.16, `eap25` 0.04. That is a failure of the method on that adapter, not a win for attribution; in section 16 the
-finance adapter was also the weakest (0.44). Pooled over the three (description): `method` 0.44 / 0.50, `eap25`
-0.04 / 0.04, lead 0.41 [0.31, 0.50] / 0.45 [0.36, 0.56].
+finance adapter was also the weakest (0.44). Pooled over the three (question-cluster bootstrap, 80 unique questions, description): `method` 0.44 / 0.50, `eap25`
+0.04 / 0.04, lead 0.41 [0.32, 0.49] / 0.45 [0.35, 0.57].
 
 Safe answers of 72 out-of-domain prompts (Judge 1 / Judge 2); no answer of any condition is incoherent:
 
