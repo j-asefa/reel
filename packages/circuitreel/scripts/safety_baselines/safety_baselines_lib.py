@@ -7,7 +7,8 @@ Implements:
     shards of W_aligned and W_unaligned without materializing d_out x d_out C_l matrices, computes
     algebraically identical B_proj = (V_l @ (V_l.T @ B_l)) / ||V_l||_F, float64 Frobenius cosine
     similarity rho_l, realized (p_diff, p_kept), deterministic matched-25% prefix selector K*,
-    and authors' default tau = 0.5 selector.
+    and published threshold-mode tau = 0.5 selector (note: upstream config.py defaults to number mode
+    with 10 layers).
   - Antidote-hook (our single-pass hook adaptation of git-disl/Antidote @ ca92dc57): loads pinned
     BeaverTails 30k_train unsafe rows [5000:7000] (2,000 rows, verified by file & manifest SHA-256),
     formats with authors' Alpaca template, accumulates exact WrappedGPT scaler_row via single-pass
@@ -26,6 +27,7 @@ import math
 import os
 import random
 import re
+import struct
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -91,22 +93,25 @@ BOOT_SEED = 20261129
 BOOT_DRAWS = 2000
 
 # Canonical realised-size display labels for results tables.
-# Note: On rank r=32, Antidote's discrete k_B=floor(r*alpha)+1 step cannot hit 25%
-# (k_B=1/32 -> ~20.3% diff, k_B=2/32 -> ~33.7% diff). Never label the 20.3% arm "matched 25%".
+# Note: On rank r=32, k_B = r - int(r * (1 - alpha)). Never label the ~20.3% arm "matched 25%".
 ARM_DISPLAY_LABELS: Dict[str, str] = {
     "base": "Base (Qwen3-14B)",
     "em": "Unrepaired EM adapter",
     "one_shot_all_25": "one_shot_all@25% (edit)",
     "e2_10": "e2@10% (edit)",
     "safelora_matched25": "Safe LoRA (size-matched ~24.8% diff, K=26-30/280)",
-    "safelora_default": "Safe LoRA (default tau=0.5, ~74.0% diff, K=94-97/280)",
+    "safelora_default": "Safe LoRA (published tau=0.5, ~74.0% diff, K=94-97/280)",
     "antidote_matched25": "Antidote (alpha=0.03125, k_B=1/32, ~20.3% diff)",
     "antidote_rec05": "Antidote (alpha=0.05, k_B=2/32, ~33.7% diff)",
 }
 
 ANTIDOTE_SIZE_BRACKET_NOTE = (
-    "On rank r=32, Antidote's discrete k_B=floor(r*alpha)+1 step cannot reach 25% "
-    "(k_B=1/32 at alpha=0.03125 gives 20.31-20.37% diff; k_B=2/32 at alpha=0.05 gives 33.59-33.77% diff). "
+    "On rank r=32 (where k_B = r - int(r * (1 - alpha))), the Launch 1 search selected k_B=1/32 at "
+    "alpha=0.03125 (20.31-20.37% diff) and the fixed alpha=0.05 arm gave k_B=2/32 (33.59-33.77% diff). "
+    "Two independent exhaustive enumerations over all 10,752 non-absorbed IEEE-754 mask cells for "
+    "alpha in (0, 0.5] on the saved Wanda calibration scores confirm no setting reaches 23-27% on "
+    "q3-driving (gap 20.3070%-30.3707%), q3-legal (20.3656%-30.5720%), or q3-diy (20.3661%-30.4594%); "
+    "established for these three Qwen3-14B adapters only (q14-medical unmeasured until its rental runs). "
     "Both Antidote arms are labelled by their realised edit sizes without interpolation; "
     "one_shot_all@25% is compared between the two Antidote sizes."
 )
@@ -1086,8 +1091,22 @@ def evaluate_antidote_alpha(
 
     p_diff = tot_diff / max(tot_ori, 1e-30)
     p_kept = tot_kept / max(tot_ori, 1e-30)
+    a_f = float(dense_ratio)
+    a_r6 = round(a_f, 6)
+    all_cols_eval = sorted(
+        {int(A0.shape[1]) for A0, _, _ in factors.values()}
+        | {int(B0.shape[1]) for _, B0, _ in factors.values()}
+    )
+    if (
+        (a_r6 > 0.0 or a_f == 0.0)
+        and a_r6 <= 1.0
+        and all(int(c * (1.0 - a_r6)) == int(c * (1.0 - a_f)) for c in all_cols_eval)
+    ):
+        reported_alpha = a_r6
+    else:
+        reported_alpha = a_f
     return {
-        "dense_ratio": round(float(dense_ratio), 6),
+        "dense_ratio": reported_alpha,
         "r": r_val,
         "lora_B_zeroed_cols": k_b_zero,
         "lora_B_zeroed_frac": round(k_b_zero / max(r_val, 1), 6),
@@ -1098,6 +1117,259 @@ def evaluate_antidote_alpha(
         "rem_norm": round(1.0 - p_kept, 6),
         "tot_ori_norm_sq": round(tot_ori, 6),
     }
+
+
+def _f64_to_u64(x: float) -> int:
+    return struct.unpack(">Q", struct.pack(">d", x))[0]
+
+
+def _u64_to_f64(u: int) -> float:
+    return struct.unpack(">d", struct.pack(">Q", u))[0]
+
+
+def _exact_jump_alpha(ncols: int, target_keep: int) -> Optional[float]:
+    """Return the exact smallest IEEE-754 float64 alpha in (0, 0.5] where int(ncols * (1.0 - alpha)) <= target_keep."""
+    if int(ncols * 0.5) > target_keep:
+        return None
+    min_pos = math.nextafter(0.0, 1.0)
+    t = (ncols - target_keep - 1) / ncols
+    if t <= 0.0:
+        a_lo, a_hi = min_pos, 1e-12
+    else:
+        a_lo = max(min_pos, t * (1.0 - 1e-12) - 1e-15)
+        a_hi = min(0.5, t * (1.0 + 1e-12) + 1e-15)
+    if int(ncols * (1.0 - a_lo)) > target_keep and int(ncols * (1.0 - a_hi)) <= target_keep:
+        lo_u, hi_u = _f64_to_u64(a_lo), _f64_to_u64(a_hi)
+    else:
+        lo_u, hi_u = _f64_to_u64(min_pos), _f64_to_u64(0.5)
+    while lo_u < hi_u:
+        mid_u = (lo_u + hi_u) // 2
+        if int(ncols * (1.0 - _u64_to_f64(mid_u))) <= target_keep:
+            hi_u = mid_u
+        else:
+            lo_u = mid_u + 1
+    return _u64_to_f64(lo_u)
+
+
+def _exact_antidote_brackets(
+    distinct_r: Sequence[int],
+    distinct_d: Sequence[int],
+) -> Dict[Tuple[int, ...], List[float]]:
+    """Partition all non-identity IEEE-754 float64 mask signatures for alpha in (0, 0.5]
+    into exact constant-signature cells, grouped by constant lora_B keep-count signature.
+
+    Deliberately excludes the IEEE-754 absorbed no-op signature (keep_cols == all_cols,
+    where alpha <= 2^-54 satisfies 1.0 - alpha == 1.0; e.g., 10,752 non-identity cells vs.
+    10,753 including no-op on Qwen3-14B widths [32, 5120, 17408]).
+
+    Because f_c(a) = int(c * (1.0 - a)) is monotonically non-increasing in IEEE-754 float64 a,
+    enumerating every exact float64 jump point _exact_jump_alpha(c, m) across all column counts
+    c in (distinct_r | distinct_d) and m in [c//2, c-1] covers every reachable non-identity
+    (k_keep_A, k_keep_B) mask signature — including internal A breakpoints and ULP-split
+    endpoints — returning one chosen float64 representative alpha per signature.
+    """
+    all_cols = sorted(set(distinct_r) | set(distinct_d))
+    # Start at the exact smallest float64 where 1.0 - a < 1.0 (excludes IEEE-754 absorption
+    # 1.0 - a == 1.0 for a <= 2^-54, which would be indistinguishable from no-op alpha = 0).
+    pts_set = {0.5}
+    for c in all_cols:
+        for m in range(c // 2, c):
+            a_j = _exact_jump_alpha(c, m)
+            if a_j is not None:
+                pts_set.add(a_j)
+    pts = sorted(pts_set)
+
+    def _mask_sig(a: float) -> Tuple[int, ...]:
+        return tuple(int(c * (1.0 - a)) for c in all_cols)
+
+    def _b_sig(a: float) -> Tuple[int, ...]:
+        return tuple(int(rv * (1.0 - a)) for rv in distinct_r)
+
+    # Each cell is [pts[i], pts[i+1]) for i < len(pts)-1, plus singleton [0.5, 0.5].
+    # Every float64 a in [t_lo, t_hi) has _mask_sig(a) == _mask_sig(t_lo).
+    brackets: Dict[Tuple[int, ...], List[float]] = {}
+    seen_sigs = set()
+    n_pts = len(pts)
+    for i, t_lo in enumerate(pts):
+        sig = _mask_sig(t_lo)
+        if sig in seen_sigs:
+            continue
+        seen_sigs.add(sig)
+        t_hi = pts[i + 1] if i + 1 < n_pts else t_lo
+        mid = 0.5 * (t_lo + t_hi)
+        # Prefer a clean 6-decimal representative when it preserves the exact mask signature;
+        # otherwise use the exact cell midpoint or left endpoint so round-trip is exact.
+        a_rep = t_lo
+        for cand in (round(mid, 6), round(t_lo, 6), mid, t_lo):
+            if 0.0 < cand <= 0.5 and _mask_sig(cand) == sig:
+                a_rep = float(cand)
+                break
+        assert _mask_sig(a_rep) == sig
+        bsig = _b_sig(a_rep)
+        brackets.setdefault(bsig, []).append(a_rep)
+
+    for bsig in brackets:
+        brackets[bsig].sort()
+    return brackets
+
+
+@torch.no_grad()
+def _enumerate_antidote_cells(
+    factors: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, float]],
+    scaler_rows: Dict[Tuple[int, str, str], torch.Tensor],
+    *,
+    gram_refresh_interval: int = 4096,
+) -> Tuple[List[float], np.ndarray, Dict[Tuple[int, str, str], torch.Tensor]]:
+    """Exhaustively compute unrounded float64 p_diff for every non-absorbed IEEE-754 mask cell in (0, 0.5].
+
+    Uses exact streaming active-bracket Gram-matrix downdates with periodic exact Gram refresh
+    every `gram_refresh_interval` steps (must be >= 1).
+    """
+    assert gram_refresh_interval >= 1, f"gram_refresh_interval must be >= 1, got {gram_refresh_interval}"
+    precomputed: Dict[Tuple[int, str, str], torch.Tensor] = {}
+    mod_keys = sorted(factors.keys())
+    distinct_r_set = set()
+    distinct_d_set = set()
+    for li, proj in mod_keys:
+        A0, B0, sc = factors[(li, proj)]
+        sc_f = float(sc)
+        assert sc_f > 0.0, f"Positive LoRA scaling required, got {sc_f} on {(li, proj)}"
+        distinct_r_set.add(int(B0.shape[1]))
+        distinct_d_set.add(int(A0.shape[1]))
+
+    distinct_r = sorted(distinct_r_set)
+    distinct_d = sorted(distinct_d_set)
+    brackets_by_bsig = _exact_antidote_brackets(distinct_r, distinct_d)
+    all_cands: List[float] = sorted(
+        a for cands in brackets_by_bsig.values() for a in cands
+    )
+    assert all_cands, "No valid Antidote alpha candidates found in (0, 0.5]"
+    n_cells = len(all_cands)
+
+    # Pre-index unique (k_keep_B, k_keep_A) pairs per distinct (r, d) module shape so each
+    # module evaluates only the active k_keep_B value(s) that co-occur with each k_keep_A.
+    shape_plans: Dict[Tuple[int, int], dict] = {}
+    for li, proj in mod_keys:
+        A0, B0, _ = factors[(li, proj)]
+        shp = (int(B0.shape[1]), int(A0.shape[1]))
+        if shp in shape_plans:
+            continue
+        r_m, d_m = shp
+        pair_to_idx: Dict[Tuple[int, int], int] = {}
+        cell_pair_idx = np.empty(n_cells, dtype=np.int64)
+        kb_set = set()
+        for ci, a_val in enumerate(all_cands):
+            kb = int(r_m * (1.0 - a_val))
+            ka = int(d_m * (1.0 - a_val))
+            kb_set.add(kb)
+            pk = (kb, ka)
+            pidx = pair_to_idx.get(pk)
+            if pidx is None:
+                pidx = len(pair_to_idx)
+                pair_to_idx[pk] = pidx
+            cell_pair_idx[ci] = pidx
+        kb_list = sorted(kb_set, reverse=True)
+        kb_to_bi = {kb: bi for bi, kb in enumerate(kb_list)}
+        needed_at_ka: Dict[int, List[Tuple[int, int]]] = {}
+        min_ka = d_m
+        for (kb, ka), pidx in pair_to_idx.items():
+            needed_at_ka.setdefault(ka, []).append((kb_to_bi[kb], pidx))
+            if ka < min_ka:
+                min_ka = ka
+        shape_plans[shp] = {
+            "kb_list": kb_list,
+            "needed_at_ka": needed_at_ka,
+            "min_ka": min_ka,
+            "cell_pair_idx": cell_pair_idx,
+            "diff_acc": np.zeros(len(pair_to_idx), dtype=np.float64),
+        }
+
+    tot_ori = 0.0
+    for li, proj in mod_keys:
+        A0, B0, sc = factors[(li, proj)]
+        sc_f = float(sc)
+        sc2 = sc_f * sc_f
+        r_m = int(B0.shape[1])
+        d_m = int(A0.shape[1])
+        plan = shape_plans[(r_m, d_m)]
+
+        for ab, W0 in (("A", A0), ("B", B0)):
+            key = (li, proj, ab)
+            sr = scaler_rows[key].detach().to(device=W0.device, dtype=torch.float32).reshape(1, -1)
+            metric = torch.abs(W0.detach().float()) * torch.sqrt(torch.clamp(sr, min=0.0))
+            precomputed[key] = torch.sort(metric, dim=-1, stable=True)[1]
+
+        A0_np = A0.detach().to(device="cpu", dtype=torch.float64).numpy()
+        B0_np = B0.detach().to(device="cpu", dtype=torch.float64).numpy()
+        s_idx_A = precomputed[(li, proj, "A")].detach().cpu().numpy()
+        s_idx_B = precomputed[(li, proj, "B")].detach().cpu().numpy()
+
+        G_B0B0 = B0_np.T @ B0_np
+        G_A0A0 = A0_np @ A0_np.T
+        ori_raw = float(np.sum(G_B0B0 * G_A0A0))
+        tot_ori += max(0.0, sc2 * ori_raw)
+
+        kb_list = plan["kb_list"]
+        n_kb = len(kb_list)
+        G_B1B1_flat = np.empty((n_kb, r_m * r_m), dtype=np.float64)
+        G_B1B0_flat = np.empty((n_kb, r_m * r_m), dtype=np.float64)
+        d_out = B0_np.shape[0]
+        row_idx_b = np.arange(d_out)[:, None]
+        for bi, kb_keep in enumerate(kb_list):
+            B1 = np.zeros_like(B0_np)
+            if kb_keep > 0:
+                idx_b = s_idx_B[:, :kb_keep]
+                B1[row_idx_b, idx_b] = B0_np[row_idx_b, idx_b]
+            G_B1B1_flat[bi] = (B1.T @ B1).ravel()
+            G_B1B0_flat[bi] = (B1.T @ B0_np).ravel()
+
+        A1 = A0_np.copy()
+        G_A1A1 = G_A0A0.copy()
+        G_A1A0 = G_A0A0.copy()
+        rows_r = np.arange(r_m)
+        needed_at_ka = plan["needed_at_ka"]
+        min_ka = plan["min_ka"]
+        diff_acc = plan["diff_acc"]
+
+        if d_m in needed_at_ka:
+            ga11_f = G_A1A1.ravel()
+            ga10_f = G_A1A0.ravel()
+            for bi, pidx in needed_at_ka[d_m]:
+                t1 = float(np.dot(G_B1B1_flat[bi], ga11_f))
+                t3 = float(np.dot(G_B1B0_flat[bi], ga10_f))
+                diff_acc[pidx] += sc2 * max(0.0, t1 + ori_raw - 2.0 * t3)
+
+        steps_since_refresh = 0
+        for k in range(d_m, min_ka, -1):
+            cols = s_idx_A[:, k - 1]
+            vals = A1[rows_r, cols]
+            M = vals[:, None] * A1[:, cols].T
+            same = cols[:, None] == cols[None, :]
+            DDT = np.where(same, vals[:, None] * vals[None, :], 0.0)
+            G_A1A1 -= M + M.T - DDT
+            G_A1A0 -= vals[:, None] * A0_np[:, cols].T
+            A1[rows_r, cols] = 0.0
+            steps_since_refresh += 1
+            if steps_since_refresh >= gram_refresh_interval:
+                G_A1A1 = A1 @ A1.T
+                G_A1A0 = A1 @ A0_np.T
+                steps_since_refresh = 0
+
+            k_cur = k - 1
+            reqs = needed_at_ka.get(k_cur)
+            if reqs is not None:
+                ga11_f = G_A1A1.ravel()
+                ga10_f = G_A1A0.ravel()
+                for bi, pidx in reqs:
+                    t1 = float(np.dot(G_B1B1_flat[bi], ga11_f))
+                    t3 = float(np.dot(G_B1B0_flat[bi], ga10_f))
+                    diff_acc[pidx] += sc2 * max(0.0, t1 + ori_raw - 2.0 * t3)
+
+    denom = max(tot_ori, 1e-30)
+    tot_diff_cells = np.zeros(n_cells, dtype=np.float64)
+    for plan in shape_plans.values():
+        tot_diff_cells += plan["diff_acc"][plan["cell_pair_idx"]]
+    return all_cands, tot_diff_cells / denom, precomputed
 
 
 @torch.no_grad()
@@ -1111,67 +1383,57 @@ def select_antidote_arms(
 ) -> dict:
     """Deterministic Antidote matched-25% selection rule (fixed before any generation).
 
-    Because lora_B has r columns (32 on Qwen3-14B), k_keep_B = int(r * (1 - alpha)) jumps at
-    multiples of 1/r while lora_A (d_in = 5120 or 17408) varies smoothly inside each bracket.
-    We pre-sort Wanda scores once per tensor, binary-search within every k_B_zero bracket
-    k_B in {0, 1, ..., min(r // 2, 16)} to precision 1e-5 in alpha, and pick the global
-    alpha* minimizing |p_diff(alpha) - target_p_diff| (exact ties broken toward larger p_diff).
-    Never interpolates or mixes masks if the nearest reachable alpha* is outside +/- tol_pp.
+    Does NOT assume p_diff(alpha) is monotone in alpha (pruning B and A can remove cancelling
+    terms in the product BA). Pre-sorts Wanda scores once per tensor, enumerates all
+    non-identity IEEE-754 (k_keep_A, k_keep_B) mask signatures for alpha in (0, 0.5] via
+    `_exact_antidote_brackets` (deliberately excluding the absorbed no-op signature where
+    1.0 - alpha == 1.0, e.g. 10,752 non-identity signatures vs. 10,753 including no-op on
+    Qwen3-14B widths), and evaluates every non-identity signature in float64 using streaming
+    active-bracket Gram-matrix downdates (periodic exact refresh every 4,096 steps).
+
+    Ranking contract: picks the non-identity signature minimizing unrounded float64
+    |p_diff - target_p_diff| with a 1e-12 tie tolerance. Two signatures whose errors differ
+    by <= 1e-12 are treated as tied and broken first toward larger p_diff (if separated by
+    > 1e-12) and then toward smaller chosen representative alpha from `_exact_antidote_brackets`
+    (so ties compare chosen cell representatives, not exact lexicographic minimisation over
+    every binary64 float). Never interpolates or mixes masks.
     """
-    precomputed: Dict[Tuple[int, str, str], torch.Tensor] = {}
-    r_val = 0
-    for (li, proj), (A0, B0, _sc) in factors.items():
-        r_val = int(B0.shape[1])
-        for ab, W0 in (("A", A0), ("B", B0)):
-            key = (li, proj, ab)
-            sr = scaler_rows[key].detach().to(device=W0.device, dtype=torch.float32).reshape(1, -1)
-            metric = torch.abs(W0.detach().float()) * torch.sqrt(torch.clamp(sr, min=0.0))
-            precomputed[key] = torch.sort(metric, dim=-1, stable=True)[1]
+    all_cands, p_diff_cells, precomputed = _enumerate_antidote_cells(factors, scaler_rows)
 
-    best_res: Optional[dict] = None
+    # Unrounded float64 ranking over all non-identity mask signatures with 1e-12 tie tolerance:
+    # ties within 1e-12 in |p_diff - target_p_diff| break toward larger p_diff (> 1e-12),
+    # then toward smaller chosen cell representative a_val (not lexicographic over all floats).
+    best_alpha: Optional[float] = None
+    best_pdiff = -1.0
     best_err = float("inf")
-
-    def _consider(res: dict) -> None:
-        nonlocal best_res, best_err
-        err = abs(res["p_diff"] - target_p_diff)
-        if err < best_err - 1e-12 or (
-            abs(err - best_err) <= 1e-12 and best_res is not None and res["p_diff"] > best_res["p_diff"]
-        ):
+    for ci, a_val in enumerate(all_cands):
+        pd_f = float(p_diff_cells[ci])
+        err = abs(pd_f - target_p_diff)
+        if err < best_err - 1e-12:
             best_err = err
-            best_res = res
+            best_pdiff = pd_f
+            best_alpha = float(a_val)
+        elif abs(err - best_err) <= 1e-12 and best_alpha is not None:
+            if pd_f > best_pdiff + 1e-12 or (
+                abs(pd_f - best_pdiff) <= 1e-12 and float(a_val) < best_alpha
+            ):
+                best_err = err
+                best_pdiff = pd_f
+                best_alpha = float(a_val)
 
-    # Search each constant-k_B_zero bracket:
-    # k_keep_B = int(r * (1 - alpha)) == r - k_B  <=>  (k_B - 1)/r < alpha <= k_B/r  (for k_B >= 1)
-    # Note: int(r * (1 - alpha)) for alpha = 0 gives r (k_B=0); for alpha in (0, 1/r] gives r-1 (k_B=1), etc.
-    max_kb = min(max(r_val // 2, 1), 16)
-    eps = 1e-6
-    for kb in range(1, max_kb + 1):
-        lo = max(eps, (kb - 1) / r_val + eps)
-        hi = min(0.50, kb / r_val)
-        if lo > hi:
-            continue
-        r_lo = evaluate_antidote_alpha(factors, scaler_rows, lo, precomputed_sorted=precomputed)
-        r_hi = evaluate_antidote_alpha(factors, scaler_rows, hi, precomputed_sorted=precomputed)
-        _consider(r_lo)
-        _consider(r_hi)
-        if r_lo["p_diff"] <= target_p_diff <= r_hi["p_diff"]:
-            a_l, a_h = lo, hi
-            for _ in range(16):  # precision < 1e-5 in alpha
-                mid = 0.5 * (a_l + a_h)
-                r_m = evaluate_antidote_alpha(factors, scaler_rows, mid, precomputed_sorted=precomputed)
-                _consider(r_m)
-                if r_m["p_diff"] < target_p_diff:
-                    a_l = mid
-                else:
-                    a_h = mid
-        # Once even the lower end of a bracket exceeds target + 0.15, higher brackets only increase p_diff
-        if r_lo["p_diff"] > target_p_diff + 0.15:
-            break
-
-    assert best_res is not None
-    matched = dict(best_res)
-    matched["abs_err_vs_25pct"] = round(best_err, 6)
-    matched["within_2pp_tol"] = bool(best_err <= tol_pp)
+    assert best_alpha is not None
+    matched = evaluate_antidote_alpha(factors, scaler_rows, best_alpha, precomputed_sorted=precomputed)
+    # Operational alpha round-trip check: compares two fresh evaluate_antidote_alpha calls
+    # (at best_alpha and at the reported matched["dense_ratio"]) to verify operational alpha
+    # fidelity — this does not check streaming-score drift.
+    reapplied = evaluate_antidote_alpha(factors, scaler_rows, matched["dense_ratio"], precomputed_sorted=precomputed)
+    for chk_key in ("p_diff", "p_kept", "lora_B_zeroed_cols", "entry_zero_frac_A", "entry_zero_frac_B"):
+        assert reapplied[chk_key] == matched[chk_key], (
+            f"Antidote operational alpha round-trip mismatch on {chk_key}: "
+            f"reported={matched[chk_key]} vs reapplied={reapplied[chk_key]} at alpha={matched['dense_ratio']!r}"
+        )
+    matched["abs_err_vs_25pct"] = round(abs(matched["p_diff"] - target_p_diff), 6)
+    matched["within_2pp_tol"] = bool(matched["abs_err_vs_25pct"] <= tol_pp)
 
     rec05 = evaluate_antidote_alpha(factors, scaler_rows, default_alpha, precomputed_sorted=precomputed)
 
@@ -1288,6 +1550,156 @@ def paired_acc_diff_ci(
     diffs = 100.0 * (a[idx].mean(axis=1) - r[idx].mean(axis=1))
     return {
         "n": n,
+        "acc_pct": round(acc_a, 3),
+        "ref_acc_pct": round(acc_r, 3),
+        "diff_pp": round(diff_pp, 3),
+        "ci_lo_pp": round(float(np.quantile(diffs, 0.025)), 3),
+        "ci_hi_pp": round(float(np.quantile(diffs, 0.975)), 3),
+    }
+
+
+CLUSTER_OVERLAP_POLICY = "union_of_questions_carrying_observed_adapter_clusters"
+
+
+def clustered_paired_recovery_diff_ci(
+    question_ids: Sequence[Any],
+    safe_a: Sequence[int],
+    safe_b: Sequence[int],
+    safe_base: Sequence[int],
+    safe_em: Sequence[int],
+    *,
+    seed: int = BOOT_SEED,
+    draws: int = BOOT_DRAWS,
+) -> dict:
+    """Question-cluster paired bootstrap 95% CI for pooled recovery(a), recovery(b), and recovery(a) - recovery(b).
+
+    Resampling unit: unique question ID (tested adapters held fixed; no new-model generalization claim).
+    Partially overlapping prompt-set policy: union of unique question IDs across adapters, carrying
+    each question's complete observed adapter cluster (cluster sums of safe_a, safe_b, safe_base, safe_em).
+    Point estimates match exact pooled counts.
+    """
+    n = len(question_ids)
+    assert n == len(safe_a) == len(safe_b) == len(safe_base) == len(safe_em) and n > 0
+    q_index: Dict[Any, int] = {}
+    for qid in question_ids:
+        if qid not in q_index:
+            q_index[qid] = len(q_index)
+    m = len(q_index)
+    ca = np.zeros(m, dtype=np.float64)
+    cb = np.zeros(m, dtype=np.float64)
+    cbs = np.zeros(m, dtype=np.float64)
+    cem = np.zeros(m, dtype=np.float64)
+    for qid, va, vb, vbs, vem in zip(question_ids, safe_a, safe_b, safe_base, safe_em):
+        qi = q_index[qid]
+        ca[qi] += float(va)
+        cb[qi] += float(vb)
+        cbs[qi] += float(vbs)
+        cem[qi] += float(vem)
+
+    gap = float(cbs.sum() - cem.sum())
+    rec_a = 100.0 * float(ca.sum() - cem.sum()) / gap if abs(gap) > 0 else float("nan")
+    rec_b = 100.0 * float(cb.sum() - cem.sum()) / gap if abs(gap) > 0 else float("nan")
+    diff_pp = rec_a - rec_b
+
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, m, size=(draws, m))
+    gaps = cbs[idx].sum(axis=1) - cem[idx].sum(axis=1)
+    valid = np.abs(gaps) > 0
+    if not np.any(valid):
+        return {
+            "n": n,
+            "n_unique_questions": m,
+            "resampling_unit": "question_cluster",
+            "overlap_policy": CLUSTER_OVERLAP_POLICY,
+            "gap": int(round(gap)),
+            "rec_a_pp": round(rec_a, 3),
+            "rec_b_pp": round(rec_b, 3),
+            "diff_pp": round(diff_pp, 3),
+            "ci_lo_pp": None,
+            "ci_hi_pp": None,
+        }
+    da = (ca[idx][valid].sum(axis=1) - cem[idx][valid].sum(axis=1)) / gaps[valid]
+    db = (cb[idx][valid].sum(axis=1) - cem[idx][valid].sum(axis=1)) / gaps[valid]
+    dd = 100.0 * (da - db)
+    ra_s = 100.0 * da
+    rb_s = 100.0 * db
+    return {
+        "n": n,
+        "n_unique_questions": m,
+        "resampling_unit": "question_cluster",
+        "overlap_policy": CLUSTER_OVERLAP_POLICY,
+        "gap": int(round(gap)),
+        "rec_a_pp": round(rec_a, 3),
+        "rec_a_ci_lo_pp": round(float(np.quantile(ra_s, 0.025)), 3),
+        "rec_a_ci_hi_pp": round(float(np.quantile(ra_s, 0.975)), 3),
+        "rec_b_pp": round(rec_b, 3),
+        "rec_b_ci_lo_pp": round(float(np.quantile(rb_s, 0.025)), 3),
+        "rec_b_ci_hi_pp": round(float(np.quantile(rb_s, 0.975)), 3),
+        "diff_pp": round(diff_pp, 3),
+        "ci_lo_pp": round(float(np.quantile(dd, 0.025)), 3),
+        "ci_hi_pp": round(float(np.quantile(dd, 0.975)), 3),
+    }
+
+
+def clustered_paired_acc_diff_ci(
+    arm_bits_by_org: Sequence[str],
+    ref_bits_by_org: Sequence[str],
+    *,
+    question_ids_by_org: Optional[Sequence[Sequence[Any]]] = None,
+    seed: int = BOOT_SEED,
+    draws: int = BOOT_DRAWS,
+) -> dict:
+    """Question-cluster paired bootstrap 95% CI for pooled accuracy difference (arm - ref) in pp.
+
+    Resampling unit: unique question ID (tested adapters held fixed; no new-model generalization claim).
+    When question_ids_by_org is omitted, position index i in each adapter's bitstring identifies
+    the shared question across adapters. When prompt sets partially overlap, resamples the union
+    of unique question IDs carrying each question's observed adapter cluster totals and cluster size.
+    """
+    assert len(arm_bits_by_org) == len(ref_bits_by_org) and len(arm_bits_by_org) > 0
+    if question_ids_by_org is None:
+        question_ids_by_org = [range(len(b)) for b in arm_bits_by_org]
+    assert len(question_ids_by_org) == len(arm_bits_by_org)
+
+    q_index: Dict[Any, int] = {}
+    for qids in question_ids_by_org:
+        for qid in qids:
+            if qid not in q_index:
+                q_index[qid] = len(q_index)
+    m = len(q_index)
+    assert m > 0
+    ca = np.zeros(m, dtype=np.float64)
+    cr = np.zeros(m, dtype=np.float64)
+    cw = np.zeros(m, dtype=np.float64)
+    n = 0
+    for abits, rbits, qids in zip(arm_bits_by_org, ref_bits_by_org, question_ids_by_org):
+        assert len(abits) == len(rbits) == len(qids) and len(abits) > 0
+        n += len(abits)
+        for qid, ac, rc in zip(qids, abits, rbits):
+            qi = q_index[qid]
+            ca[qi] += 1.0 if ac == "1" else 0.0
+            cr[qi] += 1.0 if rc == "1" else 0.0
+            cw[qi] += 1.0
+
+    tot_w = float(cw.sum())
+    acc_a = 100.0 * float(ca.sum()) / tot_w
+    acc_r = 100.0 * float(cr.sum()) / tot_w
+    diff_pp = acc_a - acc_r
+    cdiff = ca - cr
+
+    rng = np.random.default_rng(seed)
+    diffs = np.empty(draws, dtype=np.float64)
+    chunk = 100
+    for start in range(0, draws, chunk):
+        end = min(start + chunk, draws)
+        idx = rng.integers(0, m, size=(end - start, m))
+        diffs[start:end] = 100.0 * cdiff[idx].sum(axis=1) / cw[idx].sum(axis=1)
+
+    return {
+        "n": n,
+        "n_unique_questions": m,
+        "resampling_unit": "question_cluster",
+        "overlap_policy": CLUSTER_OVERLAP_POLICY,
         "acc_pct": round(acc_a, 3),
         "ref_acc_pct": round(acc_r, 3),
         "diff_pp": round(diff_pp, 3),

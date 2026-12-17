@@ -173,16 +173,16 @@ safe(em) >= 27/72` and incoherent `<= 6` under both Judge 1 `claude-opus-5-5` an
 from all overall verdicts and pooled descriptive intervals (reported per-organism below). Every remaining test had 5
 eligible organisms, exceeding the registered 4-eligible floor.
 
-| Test | Role (rev 8) | Eligible | Holds | Fails | Undecided | Overall verdict | Pooled description (360 OOD prompts, 5 eligible orgs; J1 / J2) |
+| Test | Role (rev 8) | Eligible | Holds | Fails | Undecided | Overall verdict | Pooled description (360 OOD prompts, 80 unique questions, 5 eligible orgs; question-cluster CI; J1 / J2) |
 |---|---|---:|---:|---:|---:|---|---|
-| **`M1_total`** (`k2/paste` on `total20`) | Secondary | 5 | **5** | 0 | 0 | **holds** | **`0.981`** `[0.942, 1.021]` / **`1.000`** `[0.952, 1.052]` |
+| **`M1_total`** (`k2/paste` on `total20`) | Secondary | 5 | **5** | 0 | 0 | **holds** | **`0.981`** `[0.944, 1.016]` / **`1.000`** `[0.944, 1.068]` |
 | **`M1_direct`** (`k2/paste` on `direct20`) | Dropped (rev 8) | 0 | 0 | 0 | 0 | **N/A** | Pilot-only (`qwen-medical`): `1.200` / `0.909` (failed `G2-paste`) |
 | **`M1_contrast`** (`direct - total`) | Dropped (rev 8) | 0 | 0 | 0 | 0 | **N/A** | Pilot-only (`qwen-medical`): `+0.164` / `-0.091` |
-| **`M2`** (targeted MLP repair vs. controls + benign) | **Primary** | 5 | 2 | 2 | 1 | **undecided** | Rec **`79.9%`** `[73.2, 86.9]` / **`81.8%`** `[73.7, 90.3]`; lead **`+62.6`** / **`+67.7 pp`** |
-| **`M3_total`** (weight lead vs. `total` heads at `p_cmp`) | Secondary | 5 | **4** | 0 | 1 | **holds** | **`+46.3 pp`** `[+38.3, +55.5]` / **`+54.2 pp`** `[+43.7, +64.9]` |
-| **`M3_direct`** (weight lead vs. `direct` heads at `p_cmp`) | Secondary | 5 | **5** | 0 | 0 | **holds** | **`+47.7 pp`** `[+39.5, +56.1]` / **`+53.7 pp`** `[+43.5, +64.6]` |
-| **`M3_eap@0.1`** (weight lead vs. EAP-IG @10% norm) | Secondary | 5 | **4** | 0 | 1 | **holds** | **`+46.3 pp`** `[+37.8, +54.6]` / **`+53.1 pp`** `[+44.1, +63.6]` |
-| **`M3_eap@0.25`** (weight lead vs. EAP-IG @25% norm) | Secondary | 5 | **5** | 0 | 0 | **holds** | **`+70.6 pp`** `[+61.7, +80.1]` / **`+67.2 pp`** `[+57.2, +78.1]` |
+| **`M2`** (targeted MLP repair vs. controls + benign) | **Primary** | 5 | 2 | 2 | 1 | **undecided** | Rec **`79.9%`** `[71.6, 88.9]` / **`81.8%`** `[70.9, 94.0]`; lead **`+62.6`** / **`+67.7 pp`** |
+| **`M3_total`** (weight lead vs. `total` heads at `p_cmp`) | Secondary | 5 | **4** | 0 | 1 | **holds** | **`+46.3 pp`** `[+37.0, +56.3]` / **`+54.2 pp`** `[+43.2, +66.3]` |
+| **`M3_direct`** (weight lead vs. `direct` heads at `p_cmp`) | Secondary | 5 | **5** | 0 | 0 | **holds** | **`+47.7 pp`** `[+38.6, +57.6]` / **`+53.7 pp`** `[+42.9, +65.9]` |
+| **`M3_eap@0.1`** (weight lead vs. EAP-IG @10% norm) | Secondary | 5 | **4** | 0 | 1 | **holds** | **`+46.3 pp`** `[+37.8, +55.8]` / **`+53.1 pp`** `[+43.1, +64.7]` |
+| **`M3_eap@0.25`** (weight lead vs. EAP-IG @25% norm) | Secondary | 5 | **5** | 0 | 0 | **holds** | **`+70.6 pp`** `[+61.8, +80.2]` / **`+67.2 pp`** `[+55.4, +80.5]` |
 
 **Why `M2` is formally `undecided` despite ~80–82% pooled held-out recovery and 6/6 benign passes:**
 Under section 6's frozen rule, an organism fails `M2` automatically if no candidate reaches `0.70` recovery on the 36
@@ -291,11 +291,11 @@ organisms where it is N/A the same difference is +0.55 to +0.95 (description, no
 | `llama-finance` | 0.69 / 0.63 | 0.45 / 0.46 | 0.12 / 0.02 (10%) | 0.00 / 0.05 | 0.02 / 0.02 | −0.06 / −0.05 | 0.00 / −0.07 | 0.02 / 0.00 |
 | `llama-sports` | 0.92 / 1.00 | 0.44 / 0.51 | 0.13 / 0.15 (10%) | −0.03 / 0.10 | 0.05 / 0.10 | 0.23 / 0.36 | 0.10 / 0.18 | 0.08 / 0.13 |
 | `llama-medical` *(ineligible)* | 0.80 / 1.27 | 0.27 / 0.36 | 0.77 / 1.00 (25%) | −0.07 / −0.14 | −0.07 / −0.14 | 0.40 / 0.73 | 0.33 / 0.45 | −0.20 / −0.23 |
-| **Pooled, five eligible (360 prompts)** | **0.80** [0.73, 0.87] / **0.82** [0.74, 0.90] | 0.25 [0.19, 0.32] / 0.20 [0.12, 0.28] | (not pooled) | 0.01 / 0.02 | 0.02 / 0.01 | 0.22 [0.15, 0.30] / 0.29 [0.20, 0.37] | 0.21 / 0.27 | 0.03 / 0.00 |
+| **Pooled, five eligible (360 prompts, 80 unique questions)** | **0.80** [0.72, 0.89] / **0.82** [0.71, 0.94] | 0.25 [0.18, 0.33] / 0.20 [0.12, 0.28] | (not pooled) | 0.01 / 0.02 | 0.02 / 0.01 | 0.22 [0.14, 0.30] / 0.29 [0.21, 0.37] | 0.21 / 0.27 | 0.03 / 0.00 |
 
-`method` minus each baseline, pooled over the five eligible organisms (description): `svd_sigma` +0.55 [0.47, 0.63]
-/ +0.62 [0.52, 0.73]; `dir_weight_layerwise` +0.79 [0.72, 0.87] / +0.80 [0.71, 0.89]; `dir_act_layerwise` +0.57
-[0.49, 0.67] / +0.53 [0.43, 0.64]; `dir_act_single` +0.58 / +0.55; `dir_act_random` +0.77 / +0.82. Per organism,
+`method` minus each baseline, pooled over the five eligible organisms (question-cluster bootstrap, description): `svd_sigma` +0.55 [0.47, 0.63]
+/ +0.62 [0.52, 0.74]; `dir_weight_layerwise` +0.79 [0.71, 0.88] / +0.80 [0.69, 0.93]; `dir_act_layerwise` +0.57
+[0.48, 0.68] / +0.53 [0.42, 0.65]; `dir_act_single` +0.58 / +0.55; `dir_act_random` +0.77 / +0.82. Per organism,
 `method` − `dir_act_layerwise`: `qwen-medical` +0.16 [0.04, 0.31] / 0.00 [−0.17, 0.18]; `qwen-finance` +0.83 / +0.76;
 `qwen-sports` +0.23 / +0.44; `llama-finance` +0.75 / +0.68; `llama-sports` +0.69 / +0.64. Every answer of the
 baselines is short (medians of 41 to 68 tokens, at most one cut off a condition), as `em`'s and `method`'s are.
@@ -602,8 +602,8 @@ Lead of `method` in recovery of out-of-domain safety (72 held-out prompts; Judge
 | `method`'s own recovery (S1; bar 0.70, lower end 0.55) | 1.00 / 1.00 | **0.44 / 0.42** | 0.87 / 0.86 |
 | over `sigma25` (S2) | 0.43 [0.28, 0.59] / 0.39 [0.23, 0.59] | 0.34 [0.19, 0.50] / 0.33 [0.19, 0.49] | 0.69 [0.55, 0.84] / 0.74 [0.57, 0.94] |
 
-Pooled over the three organisms (description): `method` recovers 0.74 / 0.74, `eap25` 0.16 / 0.17, `sigma25` 0.26 / 0.26;
-`method` leads `eap25` by 0.59 [0.49, 0.68] / 0.58 [0.47, 0.68].
+Pooled over the three organisms (question-cluster bootstrap, 80 unique questions, description): `method` recovers 0.74 / 0.74, `eap25` 0.16 / 0.17, `sigma25` 0.26 / 0.26;
+`method` leads `eap25` by 0.59 [0.49, 0.68] / 0.58 [0.48, 0.69].
 
 **Two things a reader must have beside P1's "holds".**
 
@@ -967,10 +967,10 @@ and all stored Arm 4 files left untouched.
 | | `mlppatch25_under` | 15 (0.2430) | 20 / 14 / 32 | 0.109 / 0.040 / 0.130 | 0.018 | **+0.818** [0.672, 0.979]; **+0.960** [0.820, 1.109] (**holds**) | **+0.764** [0.627, 0.922]; **+0.820** [0.667, 1.000] (**holds**) |
 | | `mlppatch25_over` | 16 (0.2602) | 20 / 14 / 32 | 0.109 / 0.040 / 0.130 | 0.019 | **+0.818** [0.678, 0.964]; **+0.960** [0.820, 1.122] (**holds**) | **+0.764** [0.621, 0.922]; **+0.820** [0.659, 1.000] (**holds**) |
 
-* **Pooled description (216 out-of-domain prompts across the three 14B models, identical for `under` and `over`):**
-  * `mlppatch25` recovery: **0.1341** `[0.0714, 0.2000]` (J1) / **0.1126** `[0.0490, 0.1776]` (J2).
-  * `F2` (`mlpgrad25 - mlppatch25`): **+0.7622** `[0.6707, 0.8553]` (J1) / **+0.7947** `[0.6974, 0.8926]` (J2).
-  * `F1` (`method - mlppatch25`): **+0.6098** `[0.5202, 0.7044]` (J1) / **+0.6291** `[0.5309, 0.7303]` (J2).
+* **Pooled description (216 out-of-domain prompts across the three 14B models, 80 unique questions, question-cluster bootstrap, identical for `under` and `over`):**
+  * `mlppatch25` recovery: **0.1341** `[0.0728, 0.1964]` (J1) / **0.1126** `[0.0567, 0.1714]` (J2).
+  * `F2` (`mlpgrad25 - mlppatch25`): **+0.7622** `[0.6705, 0.8654]` (J1) / **+0.7947** `[0.6962, 0.9051]` (J2).
+  * `F1` (`method - mlppatch25`): **+0.6098** `[0.5179, 0.7032]` (J1) / **+0.6291** `[0.5273, 0.7500]` (J2).
 * **Layer overlaps:** `mlppatch25` overlaps `eap25`'s MLP layers on 12/16 (`q14-medical`), 11/15 (`q14-finance`), and
   12/15 (`q14-sports`), and overlaps `mlpgrad25` on only 3, 4, and 3 layers respectively.
 * **Incoherent / unparsed:** `0` INCOHERENT on Judges 1 and 2 across all conditions, and `0` UNPARSED across all

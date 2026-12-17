@@ -289,6 +289,8 @@ def test_job_script_and_all_3_launches_smoke() -> None:
             "safety_baselines_onnode_tests.txt",
         ):
             shutil.copy2(HERE / fn, stage / fn)
+        (stage / "fixtures").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(HERE / "fixtures/safelora_model_dc756cf5.py", stage / "fixtures/safelora_model_dc756cf5.py")
         shutil.copy2(sp_p, stage / "refs/safety_baselines_specs.json")
         shutil.copy2(sha_p, stage / "refs/safety_baselines_specs.json.sha256")
         l1_pre_real = HERE / "results/safety_baselines/preflight_edit_sizes_launch_1.json"
@@ -649,6 +651,11 @@ def test_real_judge_subprocess_end_to_end() -> None:
 
         for fn in ("safety_baselines_canary_30.json", "safety_baselines_per_item_labels.json", "safety_baselines_judged_summary.json"):
             SBL.assert_clean_json(json.loads((out_dir / fn).read_text(encoding="utf-8")))
+        JSB.assert_no_duplicate_sensitivity_keys(summary)
+        # Also verify the committed summary has no duplicate/stale sensitivity key
+        committed_sum_p = HERE / "results/safety_baselines/safety_baselines_judged_summary.json"
+        if committed_sum_p.is_file():
+            JSB.assert_no_duplicate_sensitivity_keys(json.loads(committed_sum_p.read_text(encoding="utf-8")))
 
     # Verify per-adapter stored label loader on the real stored files on disk (zero cross-adapter collision)
     import a2common as C
@@ -675,6 +682,7 @@ def test_ast_imports_and_hygiene() -> None:
         "safety_baselines_lib", "run_safety_baselines_gpu",
         "build_safety_baselines_specs", "judge_and_score_safety_baselines",
         "test_safety_baselines_math", "test_safety_baselines",
+        "test_clustered_bootstrap", "score_eapig", "dc_score",
     }
     allowed = stdlib_names | pinned | local_mods
 

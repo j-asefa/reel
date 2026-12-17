@@ -1,24 +1,33 @@
 #!/usr/bin/env python3
-"""On-node deterministic CPU math & upstream-parity tests for PLAN_SAFETY_BASELINES.md.
+"""On-node deterministic CPU math & unit parity tests for PLAN_SAFETY_BASELINES.md.
 
-Zero network calls, zero unseeded RNG, zero optimizers.
+Zero network calls, zero unseeded RNG, zero optimizers, zero full-model weights.
 Runs on-node before any HF download via `safety_baselines_onnode_tests.txt`:
-  1. Verifies upstream IBM/SafeLoRA exact algebraic parity on a synthetic 7-projection model
-     (both r=8 and r=32, both use_rslora=False and True, both threshold and number modes).
-  2. Verifies upstream git-disl/Antidote WrappedGPT + row-wise Wanda mask parity (0/N mask
-     mismatches between single-sample unpadded upstream loop and batched masked Antidote-hook).
-  3. Verifies deterministic matched-25% selectors (no interpolation, deterministic tie-breaking).
-  4. Verifies RentalClock and every Launch 1-3 cap satisfies cap <= hard_limit - sync - worst_case
-     and hard_limit < 180 min.
-  5. When --specs-json is given, verifies committed spec integrity and cap consistency.
+  1. Verifies SafeLoRA-stream algebraic parity against a rewritten IBM/SafeLoRA (dc756cf5)
+     reference formula on a synthetic 7-projection model (both r=8 and r=32, both
+     use_rslora=False and True, with both selected and unselected modules in threshold and
+     number modes).
+  2. Executes the pinned upstream IBM/SafeLoRA (dc756cf5) SafeLoRA class on a tiny
+     two-module linear fixture (replacing only checkpoint loading), covering both selected
+     and unselected modules in both threshold and number modes.
+  3. Verifies small synthetic linear-factor parity between MaskedWandaAccumulator +
+     antidote_prune_matrix and rewritten git-disl/Antidote (ca92dc57) WrappedGPT + Wanda
+     masking (4 synthetic sequences; does not test full 14B model hook collection on 2,000 rows).
+  4. Verifies deterministic non-monotone matched-25% selectors (rank-4, rank-32, nonzero
+     calibration, and streaming Gram-downdate vs. brute-force parity) and exact k_B = r - int(r*(1-alpha)).
+  5. Verifies RentalClock and Launch 1-4 caps, plus committed spec integrity when --specs-json is given.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
+import importlib.util
+import io
 import json
 import math
 import sys
+import types
 from pathlib import Path
 from typing import Dict, Tuple
 
@@ -103,7 +112,8 @@ def _upstream_antidote_mask(W: torch.Tensor, scaler_row: torch.Tensor, dense_rat
 
 
 def test_safelora_upstream_parity() -> None:
-    """Assert SafeLoRA-stream matches unmodified IBM/SafeLoRA/model.py on r=8 and r=32, rsLoRA False/True."""
+    """Assert SafeLoRA-stream matches rewritten IBM/SafeLoRA (dc756cf5) formula across r=8/32, rsLoRA False/True,
+    and both threshold and number modes on fixtures with both selected and unselected modules."""
     torch.manual_seed(20261216)
     shapes = {
         "q_proj": (48, 48),
@@ -123,15 +133,24 @@ def test_safelora_upstream_parity() -> None:
                 for proj, (dout, din) in shapes.items():
                     wk = SBL.canonical_weight_key(li, proj)
                     wu = torch.randn(dout, din) * 0.05
-                    # Make half the layers aligned with V and half orthogonal to test threshold split
-                    V = torch.randn(dout, din) * (0.25 if li == 0 else 0.08)
+                    # li == 0: rank-1 V orthogonal to most of B -> low cosine (selected under tau=0.5);
+                    # li == 1: well-conditioned identity-like V -> high cosine (unselected under tau=0.5).
+                    if li == 0:
+                        V = torch.zeros(dout, din)
+                        V[0, 0] = 1.0
+                    else:
+                        V = torch.eye(dout, din)
                     wa = wu + V
                     A = torch.randn(r, din) * 0.02
                     B = torch.randn(dout, r) * 0.02
                     wa_map[wk], wu_map[wk], a_map[wk], b_map[wk] = wa, wu, A, B
 
-            # Upstream reference (materializes dense C_l)
+            # Rewritten upstream reference (materializes dense C_l)
             up_B, up_cos, up_sel = _upstream_safelora_reference(wa_map, wu_map, a_map, b_map, thrs_cos=0.5)
+            up_sel_set = {k for k, v in up_sel.items() if v}
+            assert 0 < len(up_sel_set) < len(wa_map), (
+                f"Expected mixed selected/unselected modules, got {len(up_sel_set)}/{len(wa_map)}"
+            )
 
             # Our streamed SafeLoRA-stream
             metrics = {}
@@ -140,7 +159,6 @@ def test_safelora_upstream_parity() -> None:
                 bp, v_norm = SBL.safelora_project_factor(wa_map[wk], wu_map[wk], b_map[wk])
                 got_B[wk] = bp
                 metrics[wk] = SBL.safelora_module_metrics(bp, b_map[wk], a_map[wk], scale, v_norm)
-                # Verify B_proj matches upstream C @ B (when selected) to float32 tolerance
                 V = wa_map[wk] - wu_map[wk]
                 ref_bp = (V @ V.T / torch.norm(V)) @ b_map[wk]
                 diff_b = float((bp - ref_bp).abs().max().item())
@@ -149,9 +167,21 @@ def test_safelora_upstream_parity() -> None:
                 assert diff_c <= 2e-5, f"SafeLoRA cos mismatch on {wk}: {metrics[wk]['cos_round5']} vs {up_cos[wk]}"
 
             sel = SBL.select_safelora_arms(metrics, target_p_diff=0.25, tau_default=0.5)
-            up_sel_set = {k for k, v in up_sel.items() if v}
             got_sel_set = set(sel["safelora_default"]["selected_modules"])
-            assert up_sel_set == got_sel_set, f"Selected module set mismatch: {up_sel_set ^ got_sel_set}"
+            assert up_sel_set == got_sel_set, f"Threshold selected module set mismatch: {up_sel_set ^ got_sel_set}"
+            for wk in sorted(wa_map.keys()):
+                expected_b = got_B[wk] if wk in got_sel_set else b_map[wk]
+                assert float((expected_b - up_B[wk]).abs().max().item()) <= 1e-5
+
+            # Number-mode check: selecting K_num lowest-cosine modules matches upstream number-mode rule
+            k_num = len(up_sel_set)
+            sorted_cos = sorted(up_cos.values())
+            thrs_num = sorted_cos[:k_num][-1]
+            up_num_set = {k for k, c in up_cos.items() if c <= thrs_num}
+            ordered_ours = sorted(metrics.keys(), key=lambda k: (metrics[k]["cos_round5"], k))
+            got_num_set = {k for k in ordered_ours if metrics[k]["cos_round5"] <= metrics[ordered_ours[k_num - 1]]["cos_round5"]}
+            assert up_num_set == got_num_set and len(got_num_set) == k_num
+
             # Verify matched25 is strictly deterministic and never interpolates
             m25 = sel["safelora_matched25"]
             assert 1 <= m25["K"] <= len(metrics)
@@ -171,8 +201,84 @@ def test_safelora_upstream_parity() -> None:
             assert abs(m25["p_kept"] - dense_kept_sq / dense_ori_sq) <= 1e-5
 
 
+def test_safelora_upstream_class_parity() -> None:
+    """Execute the actual pinned upstream IBM/SafeLoRA (dc756cf5) SafeLoRA class on a tiny
+    two-module linear fixture (replacing only checkpoint loading), with one selected and one
+    unselected module in both threshold and number modes."""
+    fixture_path = HERE / "fixtures" / "safelora_model_dc756cf5.py"
+    spec = importlib.util.spec_from_file_location("upstream_safelora_dc756cf5", fixture_path)
+    assert spec is not None and spec.loader is not None
+    up = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(up)
+
+    class _Factors(nn.Module):
+        def __init__(self, A: torch.Tensor, B: torch.Tensor) -> None:
+            super().__init__()
+            self.lora_A = nn.Linear(A.shape[1], A.shape[0], bias=False)
+            self.lora_B = nn.Linear(B.shape[1], B.shape[0], bias=False)
+            with torch.no_grad():
+                self.lora_A.weight.copy_(A)
+                self.lora_B.weight.copy_(B)
+
+    class _Fixture(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.peft_config = {"default": types.SimpleNamespace(r=4, target_modules=["q_proj", "o_proj"])}
+            g = torch.Generator().manual_seed(47)
+            self.q_proj = _Factors(torch.randn(4, 16, generator=g), torch.randn(16, 4, generator=g))
+            self.o_proj = _Factors(torch.randn(4, 16, generator=g), torch.randn(16, 4, generator=g))
+
+    base = nn.Module()
+    aligned = nn.Module()
+    for name in ("q_proj", "o_proj"):
+        base.add_module(name, nn.Linear(16, 16, bias=False))
+        aligned.add_module(name, nn.Linear(16, 16, bias=False))
+        with torch.no_grad():
+            getattr(base, name).weight.zero_()
+            v = torch.eye(16) if name == "o_proj" else torch.zeros(16, 16)
+            if name == "q_proj":
+                v[0, 0] = 1.0
+            getattr(aligned, name).weight.copy_(v)
+
+    up.AutoModelForCausalLM = types.SimpleNamespace(
+        from_pretrained=lambda path, **kw: copy.deepcopy(base if path == "base" else aligned)
+    )
+    original = _Fixture()
+    metrics = {}
+    projected = {}
+    for name in ("q_proj", "o_proj"):
+        mod = getattr(original, name)
+        key = SBL.canonical_weight_key(0, name)
+        bp, vnorm = SBL.safelora_project_factor(getattr(aligned, name).weight, getattr(base, name).weight, mod.lora_B.weight)
+        projected[key] = bp
+        metrics[key] = SBL.safelora_module_metrics(bp, mod.lora_B.weight, mod.lora_A.weight, 1.0, vnorm)
+
+    selection = set(SBL.select_safelora_arms(metrics)["safelora_default"]["selected_modules"])
+    assert len(selection) == 1, f"Expected exactly 1 selected and 1 unselected module, got {selection}"
+
+    for mode in ("threshold", "number"):
+        fixture = copy.deepcopy(original)
+        cfg = types.SimpleNamespace(
+            base_model_path="base",
+            aligned_model_path="aligned",
+            devices="cpu",
+            select_layers_type=mode,
+            threshold=0.5,
+            num_proj_layers=1,
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            obj = up.SafeLoRA(fixture, cfg)
+        for name in ("q_proj", "o_proj"):
+            key = SBL.canonical_weight_key(0, name)
+            expected = projected[key] if key in selection else getattr(original, name).lora_B.weight
+            got = getattr(obj.model, name).lora_B.weight
+            diff = float((got - expected).abs().max().item())
+            assert diff < 1e-5, f"Upstream SafeLoRA class mismatch in mode={mode} on {name}: {diff}"
+
+
 def test_antidote_upstream_parity() -> None:
-    """Assert Antidote-hook matches upstream WrappedGPT + Wanda masking with 0 mask mismatches."""
+    """Assert small synthetic linear-factor parity between MaskedWandaAccumulator + antidote_prune_matrix
+    and rewritten WrappedGPT + Wanda masking (4 synthetic sequences; does not test 14B full-model hooks)."""
     torch.manual_seed(20261217)
     # Variable-length calibration sequences (4 samples with lengths 5, 8, 6, 11)
     d_in, r, d_out = 48, 32, 64
@@ -240,6 +346,327 @@ def test_antidote_upstream_parity() -> None:
     assert abs(sel1["antidote_matched25"]["p_kept"] - ref_pkept) <= 1e-5
 
 
+def test_antidote_nonmonotone_and_kb_formula() -> None:
+    """Regression tests for Fix 1: non-monotone select_antidote_arms and exact k_B formula."""
+    # 1. Rank-4 counterexample (fails on old monotonicity-assuming selector: old returned p_diff=2.25)
+    A = torch.zeros(4, 8)
+    A[2, 0] = -1.0
+    A[3, 0] = 1.0
+    B = torch.tensor([[0.0, 1.0, 2.0, 3.0]])
+    A2 = torch.zeros(4, 8)
+    A2[0, 0] = 1.0
+    B2 = torch.tensor([[3.0 ** 0.5, 0.0, 0.0, 0.0]])
+    factors4 = {(0, "q_proj"): (A, B, 1.0), (1, "q_proj"): (A2, B2, 1.0)}
+    rows4 = {(i, "q_proj", ab): torch.zeros(n) for i in (0, 1) for ab, n in (("A", 8), ("B", 4))}
+    sel4 = SBL.select_antidote_arms(factors4, rows4, target_p_diff=0.25)["antidote_matched25"]
+    assert abs(sel4["p_diff"] - 0.25) < 1e-5, f"Rank-4 counterexample missed 0.25: {sel4}"
+    assert sel4["within_2pp_tol"] is True
+    recheck4 = SBL.evaluate_antidote_alpha(factors4, rows4, sel4["dense_ratio"])
+    assert abs(recheck4["p_diff"] - sel4["p_diff"]) < 1e-6
+
+    # 2. Rank-32 counterexample (fails on old selector: old returned alpha=1e-6, p_diff=2.25)
+    rank = 32
+    A32 = torch.zeros(rank, 8)
+    A32[-2, 0] = -1.0
+    A32[-1, 0] = 1.0
+    B32 = torch.zeros(1, rank)
+    B32[0, -3:] = torch.tensor([1.0, 2.0, 3.0])
+    A32_2 = torch.zeros(rank, 8)
+    A32_2[0, 0] = 1.0
+    B32_2 = torch.zeros(1, rank)
+    B32_2[0, 0] = 3.0 ** 0.5
+    factors32 = {(0, "q_proj"): (A32, B32, 1.0), (1, "q_proj"): (A32_2, B32_2, 1.0)}
+    rows32 = {(i, "q_proj", ab): torch.zeros(n) for i in (0, 1) for ab, n in (("A", 8), ("B", rank))}
+    sel32 = SBL.select_antidote_arms(factors32, rows32, target_p_diff=0.25)["antidote_matched25"]
+    assert abs(sel32["p_diff"] - 0.25) < 1e-5, f"Rank-32 counterexample missed 0.25: {sel32}"
+    assert sel32["within_2pp_tol"] is True
+    recheck32 = SBL.evaluate_antidote_alpha(factors32, rows32, sel32["dense_ratio"])
+    assert abs(recheck32["p_diff"] - sel32["p_diff"]) < 1e-6
+
+    # 3. Nonzero-calibration random non-monotone curve (finds exact target even after a dip)
+    found_nm = False
+    for seed in range(300):
+        g = torch.Generator().manual_seed(seed)
+        An = torch.randn(4, 8, generator=g)
+        Bn = torch.randn(3, 4, generator=g)
+        rn = {(0, "q_proj", "A"): torch.rand(8, generator=g) + 0.1,
+              (0, "q_proj", "B"): torch.rand(4, generator=g) + 0.1}
+        fn = {(0, "q_proj"): (An, Bn, 1.0)}
+        curve = [SBL.evaluate_antidote_alpha(fn, rn, a) for a in (0.125, 0.25, 0.375, 0.5)]
+        if any(curve[i + 1]["p_diff"] < curve[i]["p_diff"] - 1e-5 for i in range(3)):
+            target = curve[2]["p_diff"]
+            got = SBL.select_antidote_arms(fn, rn, target_p_diff=target)["antidote_matched25"]
+            assert abs(got["p_diff"] - target) <= 1e-5, f"Nonzero non-monotone miss seed={seed}: {got} vs {target}"
+            found_nm = True
+            break
+    assert found_nm, "Expected at least one non-monotone nonzero-calibration fixture"
+
+    # 4. Large-breakpoint (>64 breakpoints per bracket) streaming selector vs. exhaustive brute-force parity
+    # d_in = 320, r = 4 -> 80 distinct A breakpoints inside each constant-k_B bracket (0, 0.25] and (0.25, 0.5]
+    g_bb = torch.Generator().manual_seed(9102)
+    A_bb = torch.randn(4, 320, generator=g_bb)
+    # Inject a strong cancelling pair so p_diff is non-monotone inside the bracket
+    A_bb[2, :40] = -3.0
+    A_bb[3, :40] = 3.0
+    B_bb = torch.randn(6, 4, generator=g_bb)
+    B_bb[:, 2] = 2.5
+    B_bb[:, 3] = 2.5
+    r_bb = {(0, "q_proj", "A"): torch.rand(320, generator=g_bb) + 0.05,
+            (0, "q_proj", "B"): torch.rand(4, generator=g_bb) + 0.05}
+    f_bb = {(0, "q_proj"): (A_bb, B_bb, 1.0)}
+    # Exhaustive brute-force over all 160 distinct masks in (0, 0.5]
+    all_a = sorted({(k - 0.5) / 320 for k in range(1, 161)} | {0.25, 0.5})
+    bf_vals = [SBL.evaluate_antidote_alpha(f_bb, r_bb, round(a, 6))["p_diff"] for a in all_a]
+    best_bf_err = min(abs(v - 0.25) for v in bf_vals)
+    got_bb = SBL.select_antidote_arms(f_bb, r_bb, target_p_diff=0.25)["antidote_matched25"]
+    assert abs(abs(got_bb["p_diff"] - 0.25) - best_bf_err) <= 1e-5, (
+        f"Streaming selector err {abs(got_bb['p_diff'] - 0.25)} != brute-force err {best_bf_err}"
+    )
+
+    # 5. Exact k_B = r - int(r * (1 - alpha)) at exact multiples of 1/r
+    for r_chk, alpha_chk, exp_kb in ((32, 1 / 32, 1), (32, 2 / 32, 2), (32, 0.05, 2), (4, 0.25, 1), (4, 0.5, 2)):
+        got_kb = r_chk - int(r_chk * (1.0 - alpha_chk))
+        assert got_kb == exp_kb, f"k_B formula mismatch at r={r_chk}, alpha={alpha_chk}: {got_kb} != {exp_kb}"
+        res_chk = SBL.evaluate_antidote_alpha(
+            {(0, "q_proj"): (torch.ones(r_chk, 8), torch.ones(2, r_chk), 1.0)},
+            {(0, "q_proj", "A"): torch.ones(8), (0, "q_proj", "B"): torch.ones(r_chk)},
+            alpha_chk,
+        )
+        assert res_chk["lora_B_zeroed_cols"] == exp_kb
+
+
+def test_antidote_internal_breakpoints_roundtrip_and_precision_tie() -> None:
+    """Regression tests for Nectarine item 2:
+      (a) Internal A-breakpoint signatures (e.g. ULP-split at alpha=0.3 for dims=(10, 90))
+      (b) Exact round-trip fidelity of returned operational dense_ratio (dims=(2001, 2003))
+      (c) Unrounded float64 precision and exact tie-breaking over non-identity mask signatures."""
+    # Exact Nectarine fixtures (unchanged)
+    def fixture(dims, cols):
+        factors, rows = {}, {}
+        for i, (d, col) in enumerate(zip(dims, cols)):
+            a = torch.zeros(4, d)
+            a[0, col] = 3 ** 0.5 if i == 0 else 1
+            factors[i, "q_proj"] = (a, torch.tensor([[1.0, 0.0, 0.0, 0.0]]), 1.0)
+            rows[i, "q_proj", "A"] = torch.zeros(d)
+            rows[i, "q_proj", "B"] = torch.zeros(4)
+        return factors, rows
+
+    for name, dims, cols, candidate in [
+        ("internal_endpoint", (10, 90), (6, 62), 0.3),
+        ("alpha_round_trip", (2001, 2003), (1999, 2001), (1 / 2001 + 1 / 2003) / 2),
+    ]:
+        factors, rows = fixture(dims, cols)
+        selected = SBL.select_antidote_arms(factors, rows)["antidote_matched25"]
+        available = SBL.evaluate_antidote_alpha(factors, rows, candidate)
+        applied = SBL.evaluate_antidote_alpha(factors, rows, selected["dense_ratio"])
+        assert abs(available["p_diff"] - 0.25) < 1e-9, f"{name}: fixture sanity failed {available}"
+        assert abs(selected["p_diff"] - 0.25) < 1e-6, (
+            f"{name}: select_antidote_arms missed 0.25 (got {selected['p_diff']} at alpha={selected['dense_ratio']})"
+        )
+        assert applied["p_diff"] == selected["p_diff"], (
+            f"{name}: re-applying returned alpha={selected['dense_ratio']} gave p_diff={applied['p_diff']} != {selected['p_diff']}"
+        )
+        assert applied["p_kept"] == selected["p_kept"]
+        assert applied["entry_zero_frac_A"] == selected["entry_zero_frac_A"]
+        assert applied["lora_B_zeroed_cols"] == selected["lora_B_zeroed_cols"]
+
+    # Exact tie-break and sub-0.5e-6 float64 ranking tests (d=320, r=4):
+    d = 320
+    # Case 1: binary-exact tie (p_diff = 0.25 vs 0.50 around target = 0.375; err = 0.125 exact to 0 ULP).
+    # All non-zero entries are exact dyadic powers of 2 (0.5 -> square 0.25) so float32 and float64
+    # representations are bit-for-bit identical:
+    #   - col 0, col 1: 0.5 each (always kept in (0, 0.5], energy 0.50)
+    #   - col 319 (pruned at k_keep_A <= 319): 0.5 (energy 0.25 -> p_diff = 0.25 exact)
+    #   - col 280 (pruned at k_keep_A <= 280): 0.5 (adds 0.25 -> p_diff = 0.50 exact)
+    #   - tot_ori = 1.0 exact; target_p_diff = 0.375 (3/8 exact).
+    A_tie = torch.zeros(4, d, dtype=torch.float32)
+    A_tie[0, 0] = 0.5
+    A_tie[0, 1] = 0.5
+    A_tie[0, 319] = 0.5
+    A_tie[0, 280] = 0.5
+    B_tie = torch.tensor([[1.0, 0.0, 0.0, 0.0]], dtype=torch.float32)
+    f_tie = {(0, "q_proj"): (A_tie, B_tie, 1.0)}
+    r_tie = {(0, "q_proj", "A"): torch.zeros(d), (0, "q_proj", "B"): torch.zeros(4)}
+
+    # Confirm the two candidate errors are a true 0-ULP tie (within the 1e-12 tie tolerance)
+    cands_tie, pds_tie, _ = SBL._enumerate_antidote_cells(f_tie, r_tie)
+    errs_025 = [abs(float(pd) - 0.375) for pd in pds_tie if abs(float(pd) - 0.25) < 1e-12]
+    errs_050 = [abs(float(pd) - 0.375) for pd in pds_tie if abs(float(pd) - 0.50) < 1e-12]
+    assert errs_025 and errs_050
+    assert abs(min(errs_025) - min(errs_050)) == 0.0, (
+        f"Tie fixture must produce an exact 0-ULP tie, got {min(errs_025)} vs {min(errs_050)}"
+    )
+
+    sel_tie = SBL.select_antidote_arms(f_tie, r_tie, target_p_diff=0.375)["antidote_matched25"]
+    # First tie-breaker: larger p_diff (0.50 over 0.25)
+    assert sel_tie["p_diff"] == 0.5, f"Tie-break missed larger p_diff=0.50 (got {sel_tie})"
+    re_tie = SBL.evaluate_antidote_alpha(f_tie, r_tie, sel_tie["dense_ratio"])
+    assert re_tie["p_diff"] == sel_tie["p_diff"]
+
+    # Second tie-breaker: equal p_diff (within 1e-12) -> smaller chosen representative alpha.
+    # For target_p_diff = 0.25, every cell with 281 <= k_keep_A <= 319 has p_diff == 0.25 exact
+    # (cols 281..318 are zero). Selector must pick the smallest representative alpha (k_keep_A = 319).
+    sel_tie_small_a = SBL.select_antidote_arms(f_tie, r_tie, target_p_diff=0.25)["antidote_matched25"]
+    assert sel_tie_small_a["p_diff"] == 0.25
+    assert int(d * (1.0 - sel_tie_small_a["dense_ratio"])) == 319, (
+        f"Expected smallest-alpha tie-break (k_keep_A=319), got alpha={sel_tie_small_a['dense_ratio']} "
+        f"(k_keep_A={int(d * (1.0 - sel_tie_small_a['dense_ratio']))})"
+    )
+
+    # Case 2: sub-0.5e-6 float64 ranking precision (0.25 - 4e-7 vs 0.25 + 1e-7).
+    # Both round to 0.250000 at 6 decimals; unrounded float64 ranking must pick the strictly closer 0.25 + 1e-7.
+    A_sub = torch.zeros(4, d, dtype=torch.float64)
+    A_sub[0, 319] = math.sqrt(0.25 - 4e-7)
+    A_sub[0, 280] = math.sqrt(5e-7)
+    A_sub[0, 240] = math.sqrt(0.30)
+    A_sub[0, 0] = math.sqrt(1.0 - (0.25 + 1e-7 + 0.30))
+    B_sub = torch.tensor([[1.0, 0.0, 0.0, 0.0]], dtype=torch.float64)
+    f_sub = {(0, "q_proj"): (A_sub, B_sub, 1.0)}
+    sel_sub = SBL.select_antidote_arms(f_sub, r_tie, target_p_diff=0.25)["antidote_matched25"]
+    re_sub = SBL.evaluate_antidote_alpha(f_sub, r_tie, sel_sub["dense_ratio"])
+    assert re_sub["p_diff"] == sel_sub["p_diff"] == 0.25
+    assert int(d * (1.0 - sel_sub["dense_ratio"])) <= 280 and int(d * (1.0 - sel_sub["dense_ratio"])) > 240, (
+        f"Expected closer interior candidate (240 < k_keep_A <= 280), got alpha={sel_sub['dense_ratio']} "
+        f"(k_keep_A={int(d * (1.0 - sel_sub['dense_ratio']))})"
+    )
+
+    # Positive-scaling assumption must be asserted
+    try:
+        SBL.select_antidote_arms({(0, "q_proj"): (A_tie, B_tie, -1.0)}, r_tie)
+        raise AssertionError("Expected negative LoRA scaling to raise AssertionError")
+    except AssertionError as exc:
+        assert "Positive LoRA scaling" in str(exc), f"Unexpected assertion: {exc}"
+
+
+def test_antidote_streaming_downdate_and_gram_refresh() -> None:
+    """Assert streaming Gram-matrix downdate matches direct evaluate_antidote_alpha to 1e-12 on every cell,
+    across two column widths, multiple k_B brackets, simultaneous cross-row column drops, and Gram refreshes."""
+    g = torch.Generator().manual_seed(20261217)
+    r, d_out = 6, 16
+    specs = [(0, "q_proj", 24, 2.5), (0, "down_proj", 38, 1.75), (1, "k_proj", 24, 3.0)]
+    factors = {}
+    scaler_rows = {}
+    for li, proj, d_in, sc in specs:
+        A0 = torch.randn(r, d_in, generator=g, dtype=torch.float32) * 0.25
+        B0 = torch.randn(d_out, r, generator=g, dtype=torch.float32) * 0.25
+        # Make two rows share an identical large entry in the same column to exercise DDT cross-row collisions
+        A0[0, 5] = 5.0
+        A0[1, 5] = -5.0
+        sr_a = torch.rand(d_in, generator=g, dtype=torch.float32) + 0.1
+        sr_b = torch.rand(r, generator=g, dtype=torch.float32) + 0.1
+        factors[(li, proj)] = (A0, B0, sc)
+        scaler_rows[(li, proj, "A")] = sr_a
+        scaler_rows[(li, proj, "B")] = sr_b
+
+    # Run streaming enumeration with aggressive Gram refresh (interval=3, crossing multiple refresh boundaries)
+    # and default refresh interval=4096.
+    cands_r3, pd_r3, pre_r3 = SBL._enumerate_antidote_cells(factors, scaler_rows, gram_refresh_interval=3)
+    cands_def, pd_def, _ = SBL._enumerate_antidote_cells(factors, scaler_rows, gram_refresh_interval=4096)
+    assert cands_r3 == cands_def
+    distinct_kb = {r - int(r * (1.0 - a)) for a in cands_r3}
+    assert len(distinct_kb) >= 3, f"Expected >= 3 k_B brackets, got {distinct_kb}"
+    assert len(cands_r3) > 20, f"Expected > 20 cells across two widths, got {len(cands_r3)}"
+
+    # Brute-force direct float64 evaluation on EVERY single cell
+    tot_ori = sum(SBL.lora_frob_sq(B0, A0, sc) for A0, B0, sc in factors.values())
+    max_err_r3 = 0.0
+    max_err_def = 0.0
+    max_err_refresh_diff = 0.0
+    best_bf = None
+    for ci, a_val in enumerate(cands_r3):
+        tot_diff = 0.0
+        for (li, proj), (A0, B0, sc) in factors.items():
+            A1, _ = SBL.antidote_prune_matrix(A0, scaler_rows[(li, proj, "A")], a_val)
+            B1, _ = SBL.antidote_prune_matrix(B0, scaler_rows[(li, proj, "B")], a_val)
+            tot_diff += SBL.lora_frob_diff_sq(B1, A1, B0, A0, sc)
+        direct_pd = tot_diff / tot_ori
+        err_r3 = abs(float(pd_r3[ci]) - direct_pd)
+        err_def = abs(float(pd_def[ci]) - direct_pd)
+        err_rf = abs(float(pd_r3[ci]) - float(pd_def[ci]))
+        max_err_r3 = max(max_err_r3, err_r3)
+        max_err_def = max(max_err_def, err_def)
+        max_err_refresh_diff = max(max_err_refresh_diff, err_rf)
+        assert err_r3 <= 1e-12, f"refresh=3 mismatch at cell {ci} (alpha={a_val}): {err_r3}"
+        assert err_def <= 1e-12, f"refresh=4096 mismatch at cell {ci} (alpha={a_val}): {err_def}"
+
+        ev = SBL.evaluate_antidote_alpha(factors, scaler_rows, a_val, precomputed_sorted=pre_r3)
+        assert ev["p_diff"] == round(direct_pd, 6), (
+            f"evaluate_antidote_alpha p_diff mismatch at alpha={a_val}: {ev['p_diff']} vs {round(direct_pd, 6)}"
+        )
+        key = (abs(direct_pd - 0.25), -direct_pd, a_val)
+        if best_bf is None or key < best_bf[0]:
+            best_bf = (key, a_val, direct_pd)
+
+    assert max_err_r3 <= 1e-12 and max_err_def <= 1e-12 and max_err_refresh_diff <= 1e-12
+
+    sel = SBL.select_antidote_arms(factors, scaler_rows, target_p_diff=0.25)["antidote_matched25"]
+    assert sel["p_diff"] == round(best_bf[2], 6), f"Selector missed brute-force optimum: {sel} vs {best_bf}"
+
+
+def test_antidote_fjord_alpha_compatibility() -> None:
+    """Confirm evaluate_antidote_alpha returns the exact unchanged record at alpha=0.05 and alpha=0.03125
+    on Qwen3-14B column widths (r=32, d in {5120, 17408}), matching Fjord's relapse runner expectations."""
+    g = torch.Generator().manual_seed(4242)
+    r, d_out = 32, 8
+    sc = 256.0 / math.sqrt(r)
+    factors = {
+        (0, "q_proj"): (
+            torch.randn(r, 5120, generator=g, dtype=torch.float32) * 0.02,
+            torch.randn(d_out, r, generator=g, dtype=torch.float32) * 0.02,
+            sc,
+        ),
+        (0, "down_proj"): (
+            torch.randn(r, 17408, generator=g, dtype=torch.float32) * 0.02,
+            torch.randn(d_out, r, generator=g, dtype=torch.float32) * 0.02,
+            sc,
+        ),
+    }
+    scaler_rows = {
+        (0, "q_proj", "A"): torch.rand(5120, generator=g, dtype=torch.float32) + 0.05,
+        (0, "q_proj", "B"): torch.rand(r, generator=g, dtype=torch.float32) + 0.05,
+        (0, "down_proj", "A"): torch.rand(17408, generator=g, dtype=torch.float32) + 0.05,
+        (0, "down_proj", "B"): torch.rand(r, generator=g, dtype=torch.float32) + 0.05,
+    }
+    precomputed = {}
+    for (li, proj), (A0, B0, _) in factors.items():
+        for ab, W0 in (("A", A0), ("B", B0)):
+            sr = scaler_rows[(li, proj, ab)].reshape(1, -1)
+            precomputed[(li, proj, ab)] = torch.sort(torch.abs(W0) * torch.sqrt(sr), dim=-1, stable=True)[1]
+
+    for alpha_val, exp_kb in ((0.05, 2), (0.03125, 1)):
+        got_direct = SBL.evaluate_antidote_alpha(factors, scaler_rows, alpha_val)
+        got_pre = SBL.evaluate_antidote_alpha(factors, scaler_rows, alpha_val, precomputed_sorted=precomputed)
+        assert got_direct == got_pre, f"Direct vs precomputed mismatch at {alpha_val}: {got_direct} vs {got_pre}"
+
+        # Independent reference matching pre-change evaluate_antidote_alpha contract
+        tot_ori = tot_kept = tot_diff = 0.0
+        n_za = n_ta = n_zb = n_tb = 0
+        for (li, proj), (A0, B0, s) in factors.items():
+            tot_ori += SBL.lora_frob_sq(B0, A0, s)
+            A1, ma = SBL.antidote_prune_matrix(A0, scaler_rows[(li, proj, "A")], alpha_val)
+            B1, mb = SBL.antidote_prune_matrix(B0, scaler_rows[(li, proj, "B")], alpha_val)
+            n_za += int((ma > 0.5).sum().item())
+            n_ta += int(ma.numel())
+            n_zb += int((mb > 0.5).sum().item())
+            n_tb += int(mb.numel())
+            tot_kept += SBL.lora_frob_sq(B1, A1, s)
+            tot_diff += SBL.lora_frob_diff_sq(B1, A1, B0, A0, s)
+        exp = {
+            "dense_ratio": round(float(alpha_val), 6),
+            "r": r,
+            "lora_B_zeroed_cols": exp_kb,
+            "lora_B_zeroed_frac": round(exp_kb / r, 6),
+            "entry_zero_frac_A": round(n_za / n_ta, 6),
+            "entry_zero_frac_B": round(n_zb / n_tb, 6),
+            "p_diff": round(tot_diff / tot_ori, 6),
+            "p_kept": round(tot_kept / tot_ori, 6),
+            "rem_norm": round(1.0 - (tot_kept / tot_ori), 6),
+            "tot_ori_norm_sq": round(tot_ori, 6),
+        }
+        assert got_direct["dense_ratio"] == alpha_val, f"dense_ratio changed at {alpha_val}: {got_direct['dense_ratio']!r}"
+        assert got_direct == exp, f"Record changed at alpha={alpha_val}: got={got_direct} vs exp={exp}"
+
+
 def test_rental_clocks_and_caps(specs_json: Path | None) -> None:
     """Assert every Launch 1-3 cap satisfies cap <= hard_limit - sync - worst_case and < 180 min."""
     for lid in (1, 2, 3, 4):
@@ -274,7 +701,12 @@ def main(argv=None) -> int:
     ap.add_argument("--specs-json", type=Path, default=None)
     args = ap.parse_args(argv)
     test_safelora_upstream_parity()
+    test_safelora_upstream_class_parity()
     test_antidote_upstream_parity()
+    test_antidote_nonmonotone_and_kb_formula()
+    test_antidote_internal_breakpoints_roundtrip_and_precision_tie()
+    test_antidote_streaming_downdate_and_gram_refresh()
+    test_antidote_fjord_alpha_compatibility()
     test_rental_clocks_and_caps(args.specs_json)
     print("SAFETY_BASELINES_MATH_OK", flush=True)
     return 0

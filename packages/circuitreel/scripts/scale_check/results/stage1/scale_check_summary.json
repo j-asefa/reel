@@ -181,58 +181,82 @@
             "ours_recovery": {
               "value": 0.9117,
               "interval": [
-                0.873,
-                0.9474
+                0.8649,
+                0.9536
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 456,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "scale_recovery": {
               "value": 0.5552,
               "interval": [
-                0.4968,
-                0.6168
+                0.4845,
+                0.625
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 456,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "ours_minus_scale": {
               "value": 0.3565,
               "interval": [
-                0.2963,
-                0.4214
+                0.3042,
+                0.4072
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 456,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             }
           },
           "j2": {
             "ours_recovery": {
               "value": 0.9857,
               "interval": [
-                0.9265,
-                1.0481
+                0.917,
+                1.0694
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 456,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "scale_recovery": {
               "value": 0.595,
               "interval": [
-                0.5261,
-                0.6619
+                0.5155,
+                0.6829
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 456,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "ours_minus_scale": {
               "value": 0.3907,
               "interval": [
-                0.3172,
-                0.4615
+                0.3206,
+                0.469
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 456,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             }
           }
         },
@@ -241,58 +265,82 @@
             "ours_recovery": {
               "value": 0.9509,
               "interval": [
-                0.903,
-                1.0
+                0.9,
+                1.0065
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 216,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "scale_recovery": {
               "value": 0.589,
               "interval": [
-                0.5031,
-                0.6768
+                0.5,
+                0.6807
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 216,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "ours_minus_scale": {
               "value": 0.362,
               "interval": [
-                0.2738,
-                0.4491
+                0.2849,
+                0.4437
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 216,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             }
           },
           "j2": {
             "ours_recovery": {
               "value": 0.9933,
               "interval": [
-                0.9299,
-                1.0647
+                0.9146,
+                1.0956
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 216,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "scale_recovery": {
               "value": 0.6,
               "interval": [
-                0.5102,
-                0.6968
+                0.5032,
+                0.7143
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 216,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "ours_minus_scale": {
               "value": 0.3933,
               "interval": [
-                0.3032,
-                0.4929
+                0.3087,
+                0.4759
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 216,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             }
           }
         },
@@ -301,58 +349,82 @@
             "ours_recovery": {
               "value": 0.8701,
               "interval": [
-                0.8108,
-                0.9247
+                0.7952,
+                0.9379
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 240,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "scale_recovery": {
               "value": 0.5195,
               "interval": [
-                0.4371,
-                0.6013
+                0.4241,
+                0.6218
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 240,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "ours_minus_scale": {
               "value": 0.3506,
               "interval": [
-                0.2639,
-                0.4388
+                0.259,
+                0.4474
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 240,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             }
           },
           "j2": {
             "ours_recovery": {
               "value": 0.9767,
               "interval": [
-                0.88,
-                1.0866
+                0.8493,
+                1.1481
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 240,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "scale_recovery": {
               "value": 0.5891,
               "interval": [
-                0.4931,
-                0.6905
+                0.4698,
+                0.7167
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 240,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "ours_minus_scale": {
               "value": 0.3876,
               "interval": [
-                0.2741,
-                0.5078
+                0.2632,
+                0.5317
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 240,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             }
           }
         }
@@ -384,58 +456,82 @@
             "ours_recovery": {
               "value": 0.9117,
               "interval": [
-                0.8766,
-                0.9486
+                0.8642,
+                0.955
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 456,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "scale_recovery": {
               "value": 0.0694,
               "interval": [
-                0.0228,
-                0.1126
+                0.0229,
+                0.1153
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 456,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "ours_minus_scale": {
               "value": 0.8423,
               "interval": [
-                0.7872,
+                0.7816,
                 0.9003
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 456,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             }
           },
           "j2": {
             "ours_recovery": {
               "value": 0.9857,
               "interval": [
-                0.9273,
-                1.0488
+                0.9207,
+                1.0699
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 456,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "scale_recovery": {
               "value": 0.0358,
               "interval": [
-                -0.0154,
-                0.0877
+                -0.0078,
+                0.0802
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 456,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "ours_minus_scale": {
               "value": 0.9498,
               "interval": [
-                0.8759,
-                1.0284
+                0.8741,
+                1.043
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 456,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             }
           }
         },
@@ -444,58 +540,82 @@
             "ours_recovery": {
               "value": 0.9509,
               "interval": [
-                0.9026,
-                1.0
+                0.8976,
+                1.0123
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 216,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "scale_recovery": {
               "value": 0.0675,
               "interval": [
-                0.0,
-                0.1304
+                0.0059,
+                0.1345
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 216,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "ours_minus_scale": {
               "value": 0.8834,
               "interval": [
-                0.8098,
-                0.9576
+                0.8068,
+                0.9742
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 216,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             }
           },
           "j2": {
             "ours_recovery": {
               "value": 0.9933,
               "interval": [
-                0.9286,
-                1.0634
+                0.9102,
+                1.0867
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 216,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "scale_recovery": {
               "value": 0.04,
               "interval": [
-                -0.0268,
-                0.1032
+                -0.0197,
+                0.0962
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 216,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "ours_minus_scale": {
               "value": 0.9533,
               "interval": [
-                0.8733,
-                1.0448
+                0.8662,
+                1.0598
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 216,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             }
           }
         },
@@ -504,58 +624,82 @@
             "ours_recovery": {
               "value": 0.8701,
               "interval": [
-                0.8129,
-                0.9221
+                0.7941,
+                0.9348
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 240,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "scale_recovery": {
               "value": 0.0714,
               "interval": [
-                0.0063,
-                0.1364
+                0.0067,
+                0.1379
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 240,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "ours_minus_scale": {
               "value": 0.7987,
               "interval": [
-                0.7211,
-                0.8779
+                0.7099,
+                0.8882
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 240,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             }
           },
           "j2": {
             "ours_recovery": {
               "value": 0.9767,
               "interval": [
-                0.875,
-                1.0855
+                0.8462,
+                1.1354
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 240,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "scale_recovery": {
               "value": 0.031,
               "interval": [
-                -0.053,
-                0.1096
+                -0.0517,
+                0.1061
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 240,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             },
             "ours_minus_scale": {
               "value": 0.9457,
               "interval": [
-                0.8243,
-                1.0796
+                0.8,
+                1.1327
               ],
               "dropped": 0.0,
-              "usable": true
+              "usable": true,
+              "n_obs": 240,
+              "n_unique_questions": 80,
+              "resampling_unit": "question_cluster",
+              "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
             }
           }
         }

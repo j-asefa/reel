@@ -323,8 +323,12 @@ def build_pools(org: str, samples: list[dict], lab1: dict, lab2: dict, prompts_b
 def extract_directions(rig, P: dict, samples: list[dict], pools: dict, stops, out_dir: Path | None = None):
     """Extract BOTH global and matched directions in ONE shared unpadded float32 pass (§3.3).
 
-    Primary formula: token-weighted mean over all answer tokens (matching Soligo et al.'s activation_collection.py),
-    accumulated in float64. Also computes answer-weighted d_answ for zero-cost cosine diagnostics.
+    Primary formula: token-weighted mean over generated answer body tokens (after the generation
+    prefix, with stop tokens stripped), accumulated in float64. Note on token-span parity vs.
+    upstream Soligo et al. `activation_collection.py`: upstream retokenizes full chats and slices
+    after the user-only template, thereby including assistant framing and turn-end tokens; this
+    extraction averages strictly over the stripped generated body tokens (effect unquantified).
+    Also computes answer-weighted d_answ for zero-cost cosine diagnostics.
     """
     NL = len(rig.layers)
     stops_set = {int(s) for s in stops}

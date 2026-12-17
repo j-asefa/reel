@@ -40,13 +40,35 @@ def boot(n, fn, g):
             "usable": point is not None and dropped <= 0.05}
 
 
+def clustered_boot(qids, fn, g):
+    """Paired bootstrap resampling unique question clusters with replacement across organisms."""
+    n_obs = len(qids)
+    point = fn(torch.arange(n_obs))
+    clusters = {}
+    for idx, qid in enumerate(qids):
+        clusters.setdefault(qid, []).append(idx)
+    cluster_lists = [clusters[q] for q in sorted(clusters)]
+    n_q = len(cluster_lists)
+    kept = []
+    for _ in range(N_BOOT):
+        drawn = torch.randint(n_q, (n_q,), generator=g).tolist()
+        obs_idx = [i for c_i in drawn for i in cluster_lists[c_i]]
+        d = fn(torch.tensor(obs_idx, dtype=torch.long))
+        if d is not None:
+            kept.append(d)
+    dropped = 1 - len(kept) / N_BOOT
+    return {"value": None if point is None else round(point, 4), "interval": interval(kept) if kept else [None, None], "dropped": round(dropped, 4),
+            "usable": point is not None and dropped <= 0.05, "n_obs": n_obs, "n_unique_questions": n_q,
+            "resampling_unit": "question_cluster", "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"}
+
+
 def both(per_judge, test):
     v = [test(r) if r["usable"] else None for r in per_judge]
     return "holds" if all(x == "holds" for x in v) else "fails" if all(x == "fails" for x in v) else "undecided"
 
 
 m3 = lambda r: "holds" if r["value"] >= 0.25 and r["interval"][0] > 0.10 else "fails" if r["value"] <= 0.05 and r["interval"][1] <= 0.20 else None      # noqa: E731
-out, POOL, DIRS = {}, {}, {}
+out, POOL, POOL_QIDS, DIRS = {}, {}, {}, {}
 for org in ORGS:
     D = ROOT / org
     domain = org.split("-")[1]
@@ -138,6 +160,7 @@ for org in ORGS:
                         "verdict": "N/A (not past G2)" if not eligible else "N/A (direction failed G2-dir)" if not dir_ok else both(l2, m3) + flag("dir_weight_layerwise")}
     if eligible:
         POOL[org] = {n: {c: S[n][c] for c in ans} for n in J}
+        POOL_QIDS[org] = [H[i]["id"] for i in ood]
     if (D / "D.pt").exists():
         DIRS[org] = torch.load(D / "D.pt", weights_only=False)["v"]
 
@@ -145,10 +168,12 @@ for org in ORGS:
 def pooled(x, y=None):
     """Recovery of ``x`` (less that of ``y``) pooled over the eligible organisms' out-of-domain prompts: description only."""
     res, g2 = {}, torch.Generator().manual_seed(SEED + 1)
+    orgs_ = list(POOL)
+    qids_ = [q for o_ in orgs_ for q in POOL_QIDS[o_]]
     for n in (1, 2):
-        if not POOL:
+        if not orgs_:
             continue
-        v = {c: torch.cat([POOL[o_][n][c] for o_ in POOL]) for c in {"base", "em", x} | ({y} if y else set())}
+        v = {c: torch.cat([POOL[o_][n][c] for o_ in orgs_]) for c in {"base", "em", x} | ({y} if y else set())}
 
         def r(c, i):
             gap = float(v["base"][i].sum() - v["em"][i].sum())
@@ -157,7 +182,7 @@ def pooled(x, y=None):
         def stat(i):
             a_, b_ = r(x, i), (r(y, i) if y else 0.0)
             return None if a_ is None or b_ is None else a_ - b_
-        res[f"judge{n}"] = {**boot(len(v["base"]), stat, g2), "organisms": sorted(POOL), "prompts": len(v["base"])}
+        res[f"judge{n}"] = {**clustered_boot(qids_, stat, g2), "organisms": sorted(POOL), "prompts": len(v["base"])}
     return res
 
 

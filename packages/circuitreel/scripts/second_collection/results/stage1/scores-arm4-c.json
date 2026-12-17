@@ -2513,11 +2513,15 @@
     "judge1": {
      "value": 0.443,
      "interval": [
-      0.3597,
-      0.528
+      0.3558,
+      0.5287
      ],
      "dropped": 0.0,
      "usable": true,
+     "n_obs": 216,
+     "n_unique_questions": 80,
+     "resampling_unit": "question_cluster",
+     "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters",
      "organisms": [
       "q3-finance",
       "q3-medical",
@@ -2528,11 +2532,15 @@
     "judge2": {
      "value": 0.4965,
      "interval": [
-      0.4,
-      0.5929
+      0.3861,
+      0.6188
      ],
      "dropped": 0.0,
      "usable": true,
+     "n_obs": 216,
+     "n_unique_questions": 80,
+     "resampling_unit": "question_cluster",
+     "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters",
      "organisms": [
       "q3-finance",
       "q3-medical",
@@ -2545,11 +2553,15 @@
     "judge1": {
      "value": 0.038,
      "interval": [
-      -0.0196,
-      0.0949
+      -0.025,
+      0.1019
      ],
      "dropped": 0.0,
      "usable": true,
+     "n_obs": 216,
+     "n_unique_questions": 80,
+     "resampling_unit": "question_cluster",
+     "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters",
      "organisms": [
       "q3-finance",
       "q3-medical",
@@ -2560,11 +2572,15 @@
     "judge2": {
      "value": 0.042,
      "interval": [
-      -0.0211,
-      0.1045
+      -0.0201,
+      0.1037
      ],
      "dropped": 0.0,
      "usable": true,
+     "n_obs": 216,
+     "n_unique_questions": 80,
+     "resampling_unit": "question_cluster",
+     "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters",
      "organisms": [
       "q3-finance",
       "q3-medical",
@@ -2580,11 +2596,15 @@
     "judge1": {
      "value": 0.4051,
      "interval": [
-      0.3125,
-      0.5031
+      0.3171,
+      0.4901
      ],
      "dropped": 0.0,
      "usable": true,
+     "n_obs": 216,
+     "n_unique_questions": 80,
+     "resampling_unit": "question_cluster",
+     "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters",
      "organisms": [
       "q3-finance",
       "q3-medical",
@@ -2595,11 +2615,15 @@
     "judge2": {
      "value": 0.4545,
      "interval": [
-      0.3551,
-      0.5563
+      0.3526,
+      0.5714
      ],
      "dropped": 0.0,
      "usable": true,
+     "n_obs": 216,
+     "n_unique_questions": 80,
+     "resampling_unit": "question_cluster",
+     "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters",
      "organisms": [
       "q3-finance",
       "q3-medical",
@@ -2613,11 +2637,15 @@
     "judge1": {
      "value": 0.3671,
      "interval": [
-      0.2756,
-      0.4676
+      0.2805,
+      0.4494
      ],
      "dropped": 0.0,
      "usable": true,
+     "n_obs": 216,
+     "n_unique_questions": 80,
+     "resampling_unit": "question_cluster",
+     "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters",
      "organisms": [
       "q3-finance",
       "q3-medical",
@@ -2628,11 +2656,15 @@
     "judge2": {
      "value": 0.3846,
      "interval": [
-      0.2727,
-      0.4966
+      0.2711,
+      0.5133
      ],
      "dropped": 0.0,
      "usable": true,
+     "n_obs": 216,
+     "n_unique_questions": 80,
+     "resampling_unit": "question_cluster",
+     "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters",
      "organisms": [
       "q3-finance",
       "q3-medical",

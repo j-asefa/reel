@@ -203,58 +203,82 @@
         "ours_recovery": {
           "value": 0.9117,
           "interval": [
-            0.8758,
-            0.9489
+            0.8654,
+            0.9568
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 456,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         },
         "theirs_recovery": {
           "value": 0.183,
           "interval": [
-            0.1258,
-            0.2383
+            0.1176,
+            0.2522
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 456,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         },
         "ours_minus_theirs": {
           "value": 0.7287,
           "interval": [
-            0.6677,
-            0.7905
+            0.6571,
+            0.8
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 456,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         }
       },
       "judge2": {
         "ours_recovery": {
           "value": 0.9857,
           "interval": [
-            0.928,
-            1.0505
+            0.9167,
+            1.0675
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 456,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         },
         "theirs_recovery": {
           "value": 0.19,
           "interval": [
-            0.1281,
-            0.2527
+            0.1174,
+            0.2628
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 456,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         },
         "ours_minus_theirs": {
           "value": 0.7957,
           "interval": [
-            0.7189,
-            0.8768
+            0.7028,
+            0.9055
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 456,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         }
       }
     },
@@ -263,58 +287,82 @@
         "ours_recovery": {
           "value": 0.9509,
           "interval": [
-            0.9051,
-            1.0
+            0.8963,
+            1.0144
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 216,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         },
         "theirs_recovery": {
           "value": 0.3129,
           "interval": [
-            0.2278,
-            0.4
+            0.2166,
+            0.4231
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 216,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         },
         "ours_minus_theirs": {
           "value": 0.638,
           "interval": [
-            0.5472,
-            0.7289
+            0.526,
+            0.744
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 216,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         }
       },
       "judge2": {
         "ours_recovery": {
           "value": 0.9933,
           "interval": [
-            0.9267,
-            1.0608
+            0.9128,
+            1.089
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 216,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         },
         "theirs_recovery": {
           "value": 0.2933,
           "interval": [
-            0.2057,
-            0.3819
+            0.2,
+            0.3973
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 216,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         },
         "ours_minus_theirs": {
           "value": 0.7,
           "interval": [
-            0.6084,
-            0.7971
+            0.6025,
+            0.8099
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 216,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         }
       }
     },
@@ -323,58 +371,82 @@
         "ours_recovery": {
           "value": 0.8701,
           "interval": [
-            0.8121,
-            0.9267
+            0.7952,
+            0.9343
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 240,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         },
         "theirs_recovery": {
           "value": 0.0455,
           "interval": [
-            -0.0362,
-            0.12
+            -0.0336,
+            0.121
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 240,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         },
         "ours_minus_theirs": {
           "value": 0.8247,
           "interval": [
-            0.7338,
-            0.9161
+            0.7325,
+            0.929
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 240,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         }
       },
       "judge2": {
         "ours_recovery": {
           "value": 0.9767,
           "interval": [
-            0.8788,
-            1.0827
+            0.8514,
+            1.1364
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 240,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         },
         "theirs_recovery": {
           "value": 0.0698,
           "interval": [
-            -0.0273,
-            0.1583
+            -0.0254,
+            0.1654
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 240,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         },
         "ours_minus_theirs": {
           "value": 0.907,
           "interval": [
-            0.7786,
-            1.0517
+            0.7541,
+            1.0935
           ],
           "dropped": 0.0,
-          "usable": true
+          "usable": true,
+          "n_obs": 240,
+          "n_unique_questions": 80,
+          "resampling_unit": "question_cluster",
+          "overlap_policy": "union_of_questions_carrying_observed_adapter_clusters"
         }
       }
     }
