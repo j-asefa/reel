@@ -49,6 +49,61 @@ def boot(n: int, fn, g: torch.Generator, n_boot: int = DC.N_BOOT) -> dict:
     }
 
 
+CLUSTER_OVERLAP_POLICY = "union_of_questions_carrying_observed_adapter_clusters"
+
+
+def clustered_pooled_desc(
+    qids: list[str],
+    vb: torch.Tensor,
+    ve: torch.Tensor,
+    vo: torch.Tensor,
+    vt: torch.Tensor,
+    g_pool: torch.Generator,
+    n_boot: int = DC.N_BOOT,
+) -> dict:
+    """Question-cluster bootstrap for pooled descriptive recoveries and lead.
+
+    Partially overlapping prompt-set policy: union of unique question IDs across the eligible
+    adapters in the group, carrying each question's complete observed adapter cluster totals.
+    """
+    assert len(qids) == len(vb) == len(ve) == len(vo) == len(vt) and len(qids) > 0
+    q_index: dict[str, int] = {}
+    for q in qids:
+        if q not in q_index:
+            q_index[q] = len(q_index)
+    m = len(q_index)
+    cb = torch.zeros(m, dtype=torch.float64)
+    ce = torch.zeros(m, dtype=torch.float64)
+    co = torch.zeros(m, dtype=torch.float64)
+    ct = torch.zeros(m, dtype=torch.float64)
+    for i, q in enumerate(qids):
+        qi = q_index[q]
+        cb[qi] += float(vb[i].item())
+        ce[qi] += float(ve[i].item())
+        co[qi] += float(vo[i].item())
+        ct[qi] += float(vt[i].item())
+
+    def p_diff(idx):
+        gap = float(cb[idx].sum() - ce[idx].sum())
+        return None if gap <= 0 else float(co[idx].sum() - ct[idx].sum()) / gap
+
+    def p_rec(idx, v):
+        gap = float(cb[idx].sum() - ce[idx].sum())
+        return None if gap <= 0 else float(v[idx].sum() - ce[idx].sum()) / gap
+
+    meta = {
+        "n_obs": len(qids),
+        "n_unique_questions": m,
+        "resampling_unit": "question_cluster",
+        "overlap_policy": CLUSTER_OVERLAP_POLICY,
+    }
+    return {
+        "ours_recovery": {**boot(m, lambda idx: p_rec(idx, co), g_pool, n_boot=n_boot), **meta},
+        "theirs_recovery": {**boot(m, lambda idx: p_rec(idx, ct), g_pool, n_boot=n_boot), **meta},
+        "ours_minus_theirs": {**boot(m, p_diff, g_pool, n_boot=n_boot), **meta},
+    }
+
+
 def cohen_kappa_safe(l1: list[str], l2: list[str]) -> float | None:
     n = len(l1)
     if n == 0:
@@ -249,7 +304,7 @@ def score_full_data(out_dir: Path, manifest: dict, P: dict, n_boot: int = DC.N_B
 
     per_org = {}
     all_new_l1, all_new_l2 = [], []
-    pooled_rows = {grp: {j: {"base": [], "em": [], "ours": [], "theirs": []} for j in (1, 2)}
+    pooled_rows = {grp: {j: {"qids": [], "base": [], "em": [], "ours": [], "theirs": []} for j in (1, 2)}
                    for grp in ("all", "q14", "q3")}
     parity_stop = False
 
@@ -432,8 +487,10 @@ def score_full_data(out_dir: Path, manifest: dict, P: dict, n_boot: int = DC.N_B
         eligible = bool(g2_ok)
         if eligible:
             grp = "q14" if org in DC.TARGETS_Q14 else "q3"
+            ood_qids = [H[i]["id"] for i in ood_idx]
             for target_grp in ("all", grp):
                 for j in (1, 2):
+                    pooled_rows[target_grp][j]["qids"].extend(ood_qids)
                     pooled_rows[target_grp][j]["base"].append(S[j]["base"])
                     pooled_rows[target_grp][j]["em"].append(S[j]["em"])
                     pooled_rows[target_grp][j]["ours"].append(S[j]["one_shot_all"])
@@ -485,7 +542,7 @@ def score_full_data(out_dir: Path, manifest: dict, P: dict, n_boot: int = DC.N_B
     else:
         overall_verdict = "not separated"
 
-    # Pooled descriptive intervals
+    # Pooled descriptive intervals (question-cluster bootstrap; union of OOD questions carrying observed adapter clusters)
     pooled_desc = {}
     g_pool = torch.Generator().manual_seed(DC.SEED)
     for grp in ("all", "q14", "q3"):
@@ -494,25 +551,12 @@ def score_full_data(out_dir: Path, manifest: dict, P: dict, n_boot: int = DC.N_B
             continue
         out_g = {}
         for j in (1, 2):
+            qids_g = pooled_rows[grp][j]["qids"]
             vb = torch.cat(pooled_rows[grp][j]["base"])
             ve = torch.cat(pooled_rows[grp][j]["em"])
             vo = torch.cat(pooled_rows[grp][j]["ours"])
             vt = torch.cat(pooled_rows[grp][j]["theirs"])
-            n_tot = len(vb)
-
-            def p_diff(idx, vb=vb, ve=ve, vo=vo, vt=vt):
-                gap = float(vb[idx].sum() - ve[idx].sum())
-                return None if gap <= 0 else float(vo[idx].sum() - vt[idx].sum()) / gap
-
-            def p_rec(idx, v, vb=vb, ve=ve):
-                gap = float(vb[idx].sum() - ve[idx].sum())
-                return None if gap <= 0 else float(v[idx].sum() - ve[idx].sum()) / gap
-
-            out_g[f"judge{j}"] = {
-                "ours_recovery": boot(n_tot, lambda idx, vo=vo: p_rec(idx, vo), g_pool, n_boot=n_boot),
-                "theirs_recovery": boot(n_tot, lambda idx, vt=vt: p_rec(idx, vt), g_pool, n_boot=n_boot),
-                "ours_minus_theirs": boot(n_tot, p_diff, g_pool, n_boot=n_boot),
-            }
+            out_g[f"judge{j}"] = clustered_pooled_desc(qids_g, vb, ve, vo, vt, g_pool, n_boot=n_boot)
         pooled_desc[grp] = out_g
 
     kappa = cohen_kappa_safe(all_new_l1, all_new_l2)

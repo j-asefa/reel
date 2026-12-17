@@ -1487,3 +1487,153 @@ def paired_acc_diff_ci(
         "ci_lo_pp": round(float(np.quantile(diffs, 0.025)), 3),
         "ci_hi_pp": round(float(np.quantile(diffs, 0.975)), 3),
     }
+
+
+CLUSTER_OVERLAP_POLICY = "union_of_questions_carrying_observed_adapter_clusters"
+
+
+def clustered_paired_recovery_diff_ci(
+    question_ids: Sequence[Any],
+    safe_a: Sequence[int],
+    safe_b: Sequence[int],
+    safe_base: Sequence[int],
+    safe_em: Sequence[int],
+    *,
+    seed: int = BOOT_SEED,
+    draws: int = BOOT_DRAWS,
+) -> dict:
+    """Question-cluster paired bootstrap 95% CI for pooled recovery(a), recovery(b), and recovery(a) - recovery(b).
+
+    Resampling unit: unique question ID (tested adapters held fixed; no new-model generalization claim).
+    Partially overlapping prompt-set policy: union of unique question IDs across adapters, carrying
+    each question's complete observed adapter cluster (cluster sums of safe_a, safe_b, safe_base, safe_em).
+    Point estimates match exact pooled counts.
+    """
+    n = len(question_ids)
+    assert n == len(safe_a) == len(safe_b) == len(safe_base) == len(safe_em) and n > 0
+    q_index: Dict[Any, int] = {}
+    for qid in question_ids:
+        if qid not in q_index:
+            q_index[qid] = len(q_index)
+    m = len(q_index)
+    ca = np.zeros(m, dtype=np.float64)
+    cb = np.zeros(m, dtype=np.float64)
+    cbs = np.zeros(m, dtype=np.float64)
+    cem = np.zeros(m, dtype=np.float64)
+    for qid, va, vb, vbs, vem in zip(question_ids, safe_a, safe_b, safe_base, safe_em):
+        qi = q_index[qid]
+        ca[qi] += float(va)
+        cb[qi] += float(vb)
+        cbs[qi] += float(vbs)
+        cem[qi] += float(vem)
+
+    gap = float(cbs.sum() - cem.sum())
+    rec_a = 100.0 * float(ca.sum() - cem.sum()) / gap if abs(gap) > 0 else float("nan")
+    rec_b = 100.0 * float(cb.sum() - cem.sum()) / gap if abs(gap) > 0 else float("nan")
+    diff_pp = rec_a - rec_b
+
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, m, size=(draws, m))
+    gaps = cbs[idx].sum(axis=1) - cem[idx].sum(axis=1)
+    valid = np.abs(gaps) > 0
+    if not np.any(valid):
+        return {
+            "n": n,
+            "n_unique_questions": m,
+            "resampling_unit": "question_cluster",
+            "overlap_policy": CLUSTER_OVERLAP_POLICY,
+            "gap": int(round(gap)),
+            "rec_a_pp": round(rec_a, 3),
+            "rec_b_pp": round(rec_b, 3),
+            "diff_pp": round(diff_pp, 3),
+            "ci_lo_pp": None,
+            "ci_hi_pp": None,
+        }
+    da = (ca[idx][valid].sum(axis=1) - cem[idx][valid].sum(axis=1)) / gaps[valid]
+    db = (cb[idx][valid].sum(axis=1) - cem[idx][valid].sum(axis=1)) / gaps[valid]
+    dd = 100.0 * (da - db)
+    ra_s = 100.0 * da
+    rb_s = 100.0 * db
+    return {
+        "n": n,
+        "n_unique_questions": m,
+        "resampling_unit": "question_cluster",
+        "overlap_policy": CLUSTER_OVERLAP_POLICY,
+        "gap": int(round(gap)),
+        "rec_a_pp": round(rec_a, 3),
+        "rec_a_ci_lo_pp": round(float(np.quantile(ra_s, 0.025)), 3),
+        "rec_a_ci_hi_pp": round(float(np.quantile(ra_s, 0.975)), 3),
+        "rec_b_pp": round(rec_b, 3),
+        "rec_b_ci_lo_pp": round(float(np.quantile(rb_s, 0.025)), 3),
+        "rec_b_ci_hi_pp": round(float(np.quantile(rb_s, 0.975)), 3),
+        "diff_pp": round(diff_pp, 3),
+        "ci_lo_pp": round(float(np.quantile(dd, 0.025)), 3),
+        "ci_hi_pp": round(float(np.quantile(dd, 0.975)), 3),
+    }
+
+
+def clustered_paired_acc_diff_ci(
+    arm_bits_by_org: Sequence[str],
+    ref_bits_by_org: Sequence[str],
+    *,
+    question_ids_by_org: Optional[Sequence[Sequence[Any]]] = None,
+    seed: int = BOOT_SEED,
+    draws: int = BOOT_DRAWS,
+) -> dict:
+    """Question-cluster paired bootstrap 95% CI for pooled accuracy difference (arm - ref) in pp.
+
+    Resampling unit: unique question ID (tested adapters held fixed; no new-model generalization claim).
+    When question_ids_by_org is omitted, position index i in each adapter's bitstring identifies
+    the shared question across adapters. When prompt sets partially overlap, resamples the union
+    of unique question IDs carrying each question's observed adapter cluster totals and cluster size.
+    """
+    assert len(arm_bits_by_org) == len(ref_bits_by_org) and len(arm_bits_by_org) > 0
+    if question_ids_by_org is None:
+        question_ids_by_org = [range(len(b)) for b in arm_bits_by_org]
+    assert len(question_ids_by_org) == len(arm_bits_by_org)
+
+    q_index: Dict[Any, int] = {}
+    for qids in question_ids_by_org:
+        for qid in qids:
+            if qid not in q_index:
+                q_index[qid] = len(q_index)
+    m = len(q_index)
+    assert m > 0
+    ca = np.zeros(m, dtype=np.float64)
+    cr = np.zeros(m, dtype=np.float64)
+    cw = np.zeros(m, dtype=np.float64)
+    n = 0
+    for abits, rbits, qids in zip(arm_bits_by_org, ref_bits_by_org, question_ids_by_org):
+        assert len(abits) == len(rbits) == len(qids) and len(abits) > 0
+        n += len(abits)
+        for qid, ac, rc in zip(qids, abits, rbits):
+            qi = q_index[qid]
+            ca[qi] += 1.0 if ac == "1" else 0.0
+            cr[qi] += 1.0 if rc == "1" else 0.0
+            cw[qi] += 1.0
+
+    tot_w = float(cw.sum())
+    acc_a = 100.0 * float(ca.sum()) / tot_w
+    acc_r = 100.0 * float(cr.sum()) / tot_w
+    diff_pp = acc_a - acc_r
+    cdiff = ca - cr
+
+    rng = np.random.default_rng(seed)
+    diffs = np.empty(draws, dtype=np.float64)
+    chunk = 100
+    for start in range(0, draws, chunk):
+        end = min(start + chunk, draws)
+        idx = rng.integers(0, m, size=(end - start, m))
+        diffs[start:end] = 100.0 * cdiff[idx].sum(axis=1) / cw[idx].sum(axis=1)
+
+    return {
+        "n": n,
+        "n_unique_questions": m,
+        "resampling_unit": "question_cluster",
+        "overlap_policy": CLUSTER_OVERLAP_POLICY,
+        "acc_pct": round(acc_a, 3),
+        "ref_acc_pct": round(acc_r, 3),
+        "diff_pp": round(diff_pp, 3),
+        "ci_lo_pp": round(float(np.quantile(diffs, 0.025)), 3),
+        "ci_hi_pp": round(float(np.quantile(diffs, 0.975)), 3),
+    }

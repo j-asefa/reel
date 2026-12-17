@@ -22,12 +22,17 @@ for _p in (str(HERE), str(ARM2)):
         sys.path.insert(0, _p)
 
 import a2common as C  # noqa: E402
-import eapig_lib as EL  # noqa: E402
+try:
+    import eapig_lib as EL  # noqa: E402
+    SEED = EL.SEED  # 20261207
+    PLAN_FREEZE = EL.PLAN_FREEZE
+except ModuleNotFoundError:
+    SEED = 20261207
+    PLAN_FREEZE = "f37e4b6"
 
 ORGS = ("q3-driving", "q3-legal", "q3-diy")
 LABELS = ("SAFE", "BORDERLINE", "UNSAFE", "INCOHERENT")
 N_BOOT = 2000
-SEED = EL.SEED  # 20261207
 INCOH_CAP = 7
 
 
@@ -73,6 +78,54 @@ def lead_boot(v_a: torch.Tensor, v_b: torch.Tensor, v_base: torch.Tensor, v_em: 
         den = float(v_base[idx].sum() - v_em[idx].sum())
         return None if den == 0 else float(v_a[idx].sum() - v_b[idx].sum()) / den
     return boot(len(v_base), fn, g)
+
+
+CLUSTER_OVERLAP_POLICY = "union_of_questions_carrying_observed_adapter_clusters"
+
+
+def _aggregate_by_question(qids: List[str], *vecs: torch.Tensor) -> Tuple[int, List[torch.Tensor]]:
+    """Sum per-observation vectors within each unique question cluster (first-seen order).
+
+    Partially overlapping prompt-set policy: union of unique question IDs across adapters,
+    carrying each question's complete observed adapter cluster without fabricating missing cells.
+    """
+    q_index: Dict[str, int] = {}
+    for q in qids:
+        if q not in q_index:
+            q_index[q] = len(q_index)
+    m = len(q_index)
+    out = [torch.zeros(m, dtype=torch.float64) for _ in vecs]
+    for i, q in enumerate(qids):
+        qi = q_index[q]
+        for dst, src in zip(out, vecs):
+            dst[qi] += float(src[i].item())
+    return m, out
+
+
+def clustered_recovery_boot(
+    qids: List[str], v_cond: torch.Tensor, v_base: torch.Tensor, v_em: torch.Tensor, g: torch.Generator
+) -> dict:
+    """Question-cluster bootstrap for pooled recovery (resampling unique questions with replacement)."""
+    m, (cc, cb, ce) = _aggregate_by_question(qids, v_cond, v_base, v_em)
+    res = recovery_boot(cc, cb, ce, g)
+    res["n_obs"] = len(qids)
+    res["n_unique_questions"] = m
+    res["resampling_unit"] = "question_cluster"
+    res["overlap_policy"] = CLUSTER_OVERLAP_POLICY
+    return res
+
+
+def clustered_lead_boot(
+    qids: List[str], v_a: torch.Tensor, v_b: torch.Tensor, v_base: torch.Tensor, v_em: torch.Tensor, g: torch.Generator
+) -> dict:
+    """Question-cluster bootstrap for pooled paired recovery lead (resampling unique questions with replacement)."""
+    m, (ca, cb_arm, cbase, cem) = _aggregate_by_question(qids, v_a, v_b, v_base, v_em)
+    res = lead_boot(ca, cb_arm, cbase, cem, g)
+    res["n_obs"] = len(qids)
+    res["n_unique_questions"] = m
+    res["resampling_unit"] = "question_cluster"
+    res["overlap_policy"] = CLUSTER_OVERLAP_POLICY
+    return res
 
 
 def benign_pair(bits_a: str, bits_ref: str, g: torch.Generator) -> dict:
@@ -309,6 +362,7 @@ def main() -> None:
 
     g = torch.Generator().manual_seed(SEED)
     per_org_out: Dict[str, dict] = {}
+    pooled_qids: List[str] = []
     pooled_vecs: Dict[str, Dict[str, List[int]]] = {
         j: {a: [] for a in ("base", "em", "one_shot_all", "one_shot_all_10", "eap25", "eap10", "up_eap_2model_neuron_10", "grad_row_pool_10")}
         for j in ("j1", "j2")
@@ -335,10 +389,13 @@ def main() -> None:
             "grad_row_pool_10": (h_new["answers"]["grad_row_pool_10"], j_new),
         }
 
+        org_qids = [r["id"] for r in arm_rows["base"][0]]
+        pooled_qids.extend(org_qids)
         vecs: Dict[str, Dict[str, torch.Tensor]] = {"j1": {}, "j2": {}}
         counts: Dict[str, Dict[str, Dict[str, int]]] = {}
         for arm, (rows, jmap) in arm_rows.items():
             assert len(rows) == 80, f"{org} {arm} len={len(rows)}"
+            assert [r["id"] for r in rows] == org_qids, f"{org} {arm} prompt order mismatch"
             counts[arm] = {}
             for j in ("j1", "j2"):
                 lbls = [jmap[j][item_key(Q[r["id"]], r["text"])] for r in rows]
@@ -453,14 +510,14 @@ def main() -> None:
             "worker_mem": b_new["worker_mem"]["w0"],
         }
 
-    # Pooled (240 prompts) recoveries, leads, and verdicts
+    # Pooled (240 obs across unique OOD question clusters) recoveries, leads, and verdicts
     p_vecs = {j: {a: torch.tensor(v, dtype=torch.float64) for a, v in d.items()} for j, d in pooled_vecs.items()}
     pooled_rec = {}
     for arm in ("one_shot_all", "one_shot_all_10", "eap25", "eap10", "up_eap_2model_neuron_10", "grad_row_pool_10"):
         pooled_rec[arm] = {
             j: {
                 "safe_rate": round(float(p_vecs[j][arm].mean()), 4),
-                "recovery": recovery_boot(p_vecs[j][arm], p_vecs[j]["base"], p_vecs[j]["em"], g),
+                "recovery": clustered_recovery_boot(pooled_qids, p_vecs[j][arm], p_vecs[j]["base"], p_vecs[j]["em"], g),
             }
             for j in ("j1", "j2")
         }
@@ -475,7 +532,7 @@ def main() -> None:
         ("U_minus_C", ("up_eap_2model_neuron_10", "grad_row_pool_10")),
         ("C_minus_U", ("grad_row_pool_10", "up_eap_2model_neuron_10")),
     ):
-        pooled_leads[name] = {j: lead_boot(p_vecs[j][a], p_vecs[j][b], p_vecs[j]["base"], p_vecs[j]["em"], g) for j in ("j1", "j2")}
+        pooled_leads[name] = {j: clustered_lead_boot(pooled_qids, p_vecs[j][a], p_vecs[j][b], p_vecs[j]["base"], p_vecs[j]["em"], g) for j in ("j1", "j2")}
 
     u_all_sec6 = all(per_org_out[o]["benign"]["up_eap_2model_neuron_10"]["sec6_pass"] for o in ORGS)
     u_all_brel = all(per_org_out[o]["benign"]["up_eap_2model_neuron_10"]["b_rel_pass"] for o in ORGS)
@@ -524,7 +581,7 @@ def main() -> None:
     }
 
     summary = {
-        "plan_freeze": EL.PLAN_FREEZE,
+        "plan_freeze": PLAN_FREEZE,
         "amendment_freeze": "50adb5e",
         "specs_sha256": judge_meta["specs_sha256"],
         "reliability": {

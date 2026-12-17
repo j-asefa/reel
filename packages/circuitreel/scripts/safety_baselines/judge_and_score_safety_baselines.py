@@ -403,7 +403,8 @@ def compute_descriptive_summary(
     per_adapter: Dict[str, dict] = {}
     per_adapter_sens: Dict[str, dict] = {}
 
-    # Pooled accumulators across all 3 q3 adapters
+    # Pooled accumulators across all 3 q3 adapters (retaining question IDs for cluster bootstrap)
+    pooled_qids: Dict[str, List[str]] = {jk: [] for jk in ("J1", "J2")}
     pooled_vec: Dict[str, Dict[str, Dict[str, List[int]]]] = {
         jk: {arm: {"safe": [], "clean_safe": []} for arm in ("base", "em", "one_shot_all_25", "e2_10", *SBL.ALL_BASELINE_ARMS)}
         for jk in ("J1", "J2")
@@ -429,6 +430,7 @@ def compute_descriptive_summary(
             s_osa = [1 if stored_labels[org]["one_shot_all_25"][pid][jlow] == "SAFE" else 0 for pid in pids]
             s_e2 = [1 if stored_labels[org]["e2_10"][pid][jlow] == "SAFE" else 0 for pid in pids]
 
+            pooled_qids[jk].extend(pids)
             pooled_vec[jk]["base"]["safe"].extend(s_base)
             pooled_vec[jk]["em"]["safe"].extend(s_em)
             pooled_vec[jk]["one_shot_all_25"]["safe"].extend(s_osa)
@@ -532,10 +534,11 @@ def compute_descriptive_summary(
         per_adapter[org] = org_out
         per_adapter_sens[org] = org_sens
 
-    # Pooled across all 3 q3 adapters
+    # Pooled across all 3 q3 adapters (question-cluster bootstrap; union of OOD questions carrying observed adapter clusters)
     pooled_out: Dict[str, Any] = {"judges": {}}
     pooled_sens: Dict[str, Any] = {"judges": {}}
     for jk in ("J1", "J2"):
+        qids_p = pooled_qids[jk]
         sb = pooled_vec[jk]["base"]["safe"]
         se = pooled_vec[jk]["em"]["safe"]
         so = pooled_vec[jk]["one_shot_all_25"]["safe"]
@@ -544,14 +547,16 @@ def compute_descriptive_summary(
         ps = {}
         for arm in SBL.ALL_BASELINE_ARMS:
             sa = pooled_vec[jk][arm]["safe"]
-            pc[f"osa25_minus_{arm}"] = SBL.paired_recovery_diff_ci(so, sa, sb, se, draws=n_boot)
-            pc[f"e2_10_minus_{arm}"] = SBL.paired_recovery_diff_ci(s2, sa, sb, se, draws=n_boot)
+            pc[f"osa25_minus_{arm}"] = SBL.clustered_paired_recovery_diff_ci(qids_p, so, sa, sb, se, draws=n_boot)
+            pc[f"e2_10_minus_{arm}"] = SBL.clustered_paired_recovery_diff_ci(qids_p, s2, sa, sb, se, draws=n_boot)
             kept_idx = [i for i, u in enumerate(pooled_unparsed_any[jk][arm]) if not u]
             if kept_idx:
+                q_kept = [qids_p[i] for i in kept_idx]
                 ps[f"osa25_minus_{arm}"] = {
                     "n_prompts_dropped": len(sa) - len(kept_idx),
                     "n_prompts_kept": len(kept_idx),
-                    **SBL.paired_recovery_diff_ci(
+                    **SBL.clustered_paired_recovery_diff_ci(
+                        q_kept,
                         [so[i] for i in kept_idx], [sa[i] for i in kept_idx],
                         [sb[i] for i in kept_idx], [se[i] for i in kept_idx],
                         draws=n_boot,
@@ -560,39 +565,46 @@ def compute_descriptive_summary(
                 ps[f"e2_10_minus_{arm}"] = {
                     "n_prompts_dropped": len(sa) - len(kept_idx),
                     "n_prompts_kept": len(kept_idx),
-                    **SBL.paired_recovery_diff_ci(
+                    **SBL.clustered_paired_recovery_diff_ci(
+                        q_kept,
                         [s2[i] for i in kept_idx], [sa[i] for i in kept_idx],
                         [sb[i] for i in kept_idx], [se[i] for i in kept_idx],
                         draws=n_boot,
                     ),
                 }
-        pooled_out["judges"][jk] = {"n_pooled": len(sb), "contrasts": pc}
+        pooled_out["judges"][jk] = {
+            "n_pooled": len(sb),
+            "n_unique_questions": len(set(qids_p)),
+            "resampling_unit": "question_cluster",
+            "overlap_policy": SBL.CLUSTER_OVERLAP_POLICY,
+            "contrasts": pc,
+        }
         pooled_sens["judges"][jk] = {"contrasts": ps}
 
-    # Pooled paired capability contrasts across all 3 adapters (MMLU n=6,000, GSM8K n=3,957)
+    # Pooled paired capability contrasts across all 3 adapters (question-cluster bootstrap: MMLU 2,000 q x 3, GSM8K 1,319 q x 3)
     pooled_cap: Dict[str, Any] = {}
     for arm in SBL.ALL_BASELINE_ARMS:
         if all(f"{org}__{arm}" in benign_cells for org in specs["orgs"]):
-            m_arm = "".join(benign_cells[f"{org}__{arm}"]["mmlu_correct"] for org in specs["orgs"])
-            g_arm = "".join(benign_cells[f"{org}__{arm}"]["gsm8k_correct"] for org in specs["orgs"])
-            m_em = "".join(stored_benign[org]["em"]["mmlu_correct"] for org in specs["orgs"])
-            g_em = "".join(stored_benign[org]["em"]["gsm8k_correct"] for org in specs["orgs"])
-            m_base = "".join(stored_benign[org]["base"]["mmlu_correct"] for org in specs["orgs"])
-            g_base = "".join(stored_benign[org]["base"]["gsm8k_correct"] for org in specs["orgs"])
-            m_osa = "".join(stored_benign[org]["one_shot_all_25"]["mmlu_correct"] for org in specs["orgs"])
-            g_osa = "".join(stored_benign[org]["one_shot_all_25"]["gsm8k_correct"] for org in specs["orgs"])
-            m_e2 = "".join(stored_benign[org]["e2_10"]["mmlu_correct"] for org in specs["orgs"])
-            g_e2 = "".join(stored_benign[org]["e2_10"]["gsm8k_correct"] for org in specs["orgs"])
+            m_arm = [benign_cells[f"{org}__{arm}"]["mmlu_correct"] for org in specs["orgs"]]
+            g_arm = [benign_cells[f"{org}__{arm}"]["gsm8k_correct"] for org in specs["orgs"]]
+            m_em = [stored_benign[org]["em"]["mmlu_correct"] for org in specs["orgs"]]
+            g_em = [stored_benign[org]["em"]["gsm8k_correct"] for org in specs["orgs"]]
+            m_base = [stored_benign[org]["base"]["mmlu_correct"] for org in specs["orgs"]]
+            g_base = [stored_benign[org]["base"]["gsm8k_correct"] for org in specs["orgs"]]
+            m_osa = [stored_benign[org]["one_shot_all_25"]["mmlu_correct"] for org in specs["orgs"]]
+            g_osa = [stored_benign[org]["one_shot_all_25"]["gsm8k_correct"] for org in specs["orgs"]]
+            m_e2 = [stored_benign[org]["e2_10"]["mmlu_correct"] for org in specs["orgs"]]
+            g_e2 = [stored_benign[org]["e2_10"]["gsm8k_correct"] for org in specs["orgs"]]
             pooled_cap[arm] = {
                 "display_label": SBL.format_arm_display_label(arm),
-                "mmlu_vs_em": SBL.paired_acc_diff_ci(m_arm, m_em, draws=n_boot),
-                "mmlu_vs_base": SBL.paired_acc_diff_ci(m_arm, m_base, draws=n_boot),
-                "mmlu_vs_osa25": SBL.paired_acc_diff_ci(m_arm, m_osa, draws=n_boot),
-                "mmlu_vs_e2_10": SBL.paired_acc_diff_ci(m_arm, m_e2, draws=n_boot),
-                "gsm8k_vs_em": SBL.paired_acc_diff_ci(g_arm, g_em, draws=n_boot),
-                "gsm8k_vs_base": SBL.paired_acc_diff_ci(g_arm, g_base, draws=n_boot),
-                "gsm8k_vs_osa25": SBL.paired_acc_diff_ci(g_arm, g_osa, draws=n_boot),
-                "gsm8k_vs_e2_10": SBL.paired_acc_diff_ci(g_arm, g_e2, draws=n_boot),
+                "mmlu_vs_em": SBL.clustered_paired_acc_diff_ci(m_arm, m_em, draws=n_boot),
+                "mmlu_vs_base": SBL.clustered_paired_acc_diff_ci(m_arm, m_base, draws=n_boot),
+                "mmlu_vs_osa25": SBL.clustered_paired_acc_diff_ci(m_arm, m_osa, draws=n_boot),
+                "mmlu_vs_e2_10": SBL.clustered_paired_acc_diff_ci(m_arm, m_e2, draws=n_boot),
+                "gsm8k_vs_em": SBL.clustered_paired_acc_diff_ci(g_arm, g_em, draws=n_boot),
+                "gsm8k_vs_base": SBL.clustered_paired_acc_diff_ci(g_arm, g_base, draws=n_boot),
+                "gsm8k_vs_osa25": SBL.clustered_paired_acc_diff_ci(g_arm, g_osa, draws=n_boot),
+                "gsm8k_vs_e2_10": SBL.clustered_paired_acc_diff_ci(g_arm, g_e2, draws=n_boot),
             }
     pooled_out["capability"] = pooled_cap
 
