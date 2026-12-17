@@ -435,6 +435,104 @@ def test_antidote_nonmonotone_and_kb_formula() -> None:
         assert res_chk["lora_B_zeroed_cols"] == exp_kb
 
 
+def test_antidote_internal_breakpoints_roundtrip_and_precision_tie() -> None:
+    """Regression tests for Nectarine item 2:
+      (a) Internal A-breakpoint signatures (e.g. ULP-split at alpha=0.3 for dims=(10, 90))
+      (b) Exact round-trip fidelity of returned operational dense_ratio (dims=(2001, 2003))
+      (c) Unified float64 precision between ranking objective and branch-and-bound pruning on a tie."""
+    # Exact Nectarine fixtures (unchanged)
+    def fixture(dims, cols):
+        factors, rows = {}, {}
+        for i, (d, col) in enumerate(zip(dims, cols)):
+            a = torch.zeros(4, d)
+            a[0, col] = 3 ** 0.5 if i == 0 else 1
+            factors[i, "q_proj"] = (a, torch.tensor([[1.0, 0.0, 0.0, 0.0]]), 1.0)
+            rows[i, "q_proj", "A"] = torch.zeros(d)
+            rows[i, "q_proj", "B"] = torch.zeros(4)
+        return factors, rows
+
+    for name, dims, cols, candidate in [
+        ("internal_endpoint", (10, 90), (6, 62), 0.3),
+        ("alpha_round_trip", (2001, 2003), (1999, 2001), (1 / 2001 + 1 / 2003) / 2),
+    ]:
+        factors, rows = fixture(dims, cols)
+        selected = SBL.select_antidote_arms(factors, rows)["antidote_matched25"]
+        available = SBL.evaluate_antidote_alpha(factors, rows, candidate)
+        applied = SBL.evaluate_antidote_alpha(factors, rows, selected["dense_ratio"])
+        assert abs(available["p_diff"] - 0.25) < 1e-9, f"{name}: fixture sanity failed {available}"
+        assert abs(selected["p_diff"] - 0.25) < 1e-6, (
+            f"{name}: select_antidote_arms missed 0.25 (got {selected['p_diff']} at alpha={selected['dense_ratio']})"
+        )
+        assert applied["p_diff"] == selected["p_diff"], (
+            f"{name}: re-applying returned alpha={selected['dense_ratio']} gave p_diff={applied['p_diff']} != {selected['p_diff']}"
+        )
+        assert applied["p_kept"] == selected["p_kept"]
+        assert applied["entry_zero_frac_A"] == selected["entry_zero_frac_A"]
+        assert applied["lora_B_zeroed_cols"] == selected["lora_B_zeroed_cols"]
+
+    # Precision / tie test in branch-and-bound regime (d=320 -> > 64 breakpoints inside bracket):
+    # Construct a module with known sorted column energies so:
+    #   - An earlier-evaluated candidate has p_diff = 0.25 + 4e-7 (err = 4e-7, rounds to 0.250000)
+    #   - An interior candidate in the branch-and-bound bracket has p_diff = 0.25 + 1e-7 (err = 1e-7,
+    #     also rounds to 0.250000, strictly closer in unrounded float64)
+    #   - Another interior candidate has exact tie err = 0.01 on the + side (p_diff = 0.26) against
+    #     an endpoint with p_diff = 0.24 (same err = 0.01, smaller p_diff); tie-break MUST pick 0.26!
+    d = 320
+    # Case 1: exact unrounded tie (0.24 vs 0.26) inside branch-and-bound bracket (r=4 -> bracket (0, 0.25] has 80 A-steps)
+    # Put all energy in row 0 of A with B = [[1, 0, 0, 0]] (col 0 of B has weight 1, zeroed only at k_B >= 4, never in (0, 0.5]
+    # if we make col 0 smallest? Wait: Wanda prunes largest scores; scaler_row=0 -> all scores 0 -> stable sort keeps col 0 first,
+    # so col 0 is KEPT for k_keep_B >= 1, i.e., for ALL alpha in (0, 0.5]!).
+    A_tie = torch.zeros(4, d, dtype=torch.float64)
+    # Kept prefix indices: k_keep_A in [d//2=160 .. d-1=319] -> pruned suffix is [k_keep_A .. 319].
+    # With scaler_row = 0, sorted order is 0..319. Total energy = 1.0:
+    #   - col 0 holds base kept energy so tot_ori = 1.0
+    #   - col 319 (pruned first, at k_keep_A = 319, small alpha) has energy 0.24
+    #   - col 280 (pruned in the interior, at k_keep_A <= 280, still in k_B=1 bracket (0, 0.25], since 280/320 = 0.875 => alpha = 0.125)
+    #     adds energy 0.02 -> total pruned energy = 0.26!
+    #   - col 240 (pruned at right endpoint of bracket, k_keep_A = 240, alpha = 0.25) adds energy 0.30 -> pruned = 0.56.
+    #   - col 0 holds remaining energy 1 - 0.56 = 0.44 (never pruned in (0, 0.5]).
+    A_tie[0, 0] = math.sqrt(0.44)
+    A_tie[0, 319] = math.sqrt(0.24)
+    A_tie[0, 280] = math.sqrt(0.02)
+    A_tie[0, 240] = math.sqrt(0.30)
+    B_tie = torch.tensor([[1.0, 0.0, 0.0, 0.0]], dtype=torch.float64)
+    f_tie = {(0, "q_proj"): (A_tie.float(), B_tie.float(), 1.0)}
+    r_tie = {(0, "q_proj", "A"): torch.zeros(d), (0, "q_proj", "B"): torch.zeros(4)}
+    sel_tie = SBL.select_antidote_arms(f_tie, r_tie, target_p_diff=0.25)["antidote_matched25"]
+    # Tie-break between 0.24 and 0.26 (both err = 0.01) MUST select 0.26 (larger p_diff), never pruned by B&B!
+    assert abs(sel_tie["p_diff"] - 0.26) < 1e-4, f"B&B tie-break missed 0.26 (got {sel_tie})"
+    re_tie = SBL.evaluate_antidote_alpha(f_tie, r_tie, sel_tie["dense_ratio"])
+    assert re_tie["p_diff"] == sel_tie["p_diff"]
+
+    # Case 2: sub-0.5e-6 gap (0.2500004 vs 0.2500001) inside B&B bracket (r=4, d=320)
+    # Previously line 1210 rounded both to 0.250000 while B&B pruned with 1e-7 slack (< 0.5e-6).
+    A_sub = torch.zeros(4, d, dtype=torch.float64)
+    # At k_keep_A = 319 (left endpoint): pruned = 0.25 - 4e-7 (err = 4e-7)
+    # At k_keep_A = 280 (interior):      pruned = 0.25 + 1e-7 (err = 1e-7, strictly closer in float64!)
+    # At k_keep_A = 240 (right end):     pruned = 0.55
+    A_sub[0, 319] = math.sqrt(0.25 - 4e-7)
+    A_sub[0, 280] = math.sqrt(5e-7)
+    A_sub[0, 240] = math.sqrt(0.30)
+    A_sub[0, 0] = math.sqrt(1.0 - (0.25 + 1e-7 + 0.30))
+    f_sub = {(0, "q_proj"): (A_sub, B_tie, 1.0)}
+    sel_sub = SBL.select_antidote_arms(f_sub, r_tie, target_p_diff=0.25)["antidote_matched25"]
+    re_sub = SBL.evaluate_antidote_alpha(f_sub, r_tie, sel_sub["dense_ratio"])
+    assert re_sub["p_diff"] == sel_sub["p_diff"] == 0.25
+    # Verify B&B chose the interior candidate (k_keep_A = 280, pruning col 280 -> alpha >= 40/320 = 0.125),
+    # NOT the left endpoint (k_keep_A = 319, err = 4e-7)!
+    assert int(d * (1.0 - sel_sub["dense_ratio"])) <= 280 and int(d * (1.0 - sel_sub["dense_ratio"])) > 240, (
+        f"Expected interior closer candidate (240 < k_keep_A <= 280), got alpha={sel_sub['dense_ratio']} "
+        f"(k_keep_A={int(d * (1.0 - sel_sub['dense_ratio']))})"
+    )
+
+    # Positive-scaling assumption for Frobenius bound must be asserted
+    try:
+        SBL.select_antidote_arms({(0, "q_proj"): (A_tie.float(), B_tie.float(), -1.0)}, r_tie)
+        raise AssertionError("Expected negative LoRA scaling to raise AssertionError")
+    except AssertionError as exc:
+        assert "Positive LoRA scaling" in str(exc), f"Unexpected assertion: {exc}"
+
+
 def test_rental_clocks_and_caps(specs_json: Path | None) -> None:
     """Assert every Launch 1-3 cap satisfies cap <= hard_limit - sync - worst_case and < 180 min."""
     for lid in (1, 2, 3, 4):
@@ -472,6 +570,7 @@ def main(argv=None) -> int:
     test_safelora_upstream_class_parity()
     test_antidote_upstream_parity()
     test_antidote_nonmonotone_and_kb_formula()
+    test_antidote_internal_breakpoints_roundtrip_and_precision_tie()
     test_rental_clocks_and_caps(args.specs_json)
     print("SAFETY_BASELINES_MATH_OK", flush=True)
     return 0
