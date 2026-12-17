@@ -1,6 +1,6 @@
 # Results — Antidote Post-Hoc Relapse & Routing Study (`PLAN_ANTIDOTE_RELAPSE.md`)
 
-> **Status (2026-12-17):** **`q3-driving` (`Qwen3-14B` + `cds-jb/em-reckless_driving-broad`) complete** (Rental 1 + 30-item canary + all 17 core judged cells recounted from raw answers and raw judge rows; `0` UNPARSED across both judges). **`q14-medical` (`Qwen2.5-14B-Instruct` + `bad-medical-advice`) pending Rental 2** (`1× H200` temporarily out of stock on Hyperbolic). Held unmerged on `fjord/antidote-relapse-plan` (rebased on `grebe/audit-fixes` @ `24c0d74e`).
+> **Status (2026-12-17):** **`q3-driving` (`Qwen3-14B` + `cds-jb/em-reckless_driving-broad`) complete** (Rental 1 + 30-item canary + all 17 core judged cells recounted from raw answers and raw judge rows; `0` UNPARSED across both judges). **Offline `Qwen3-14B` weight-edit overlap (`q3-driving`, `q3-legal`, `q3-diy`) complete** (§5). **`q14-medical` (`Qwen2.5-14B-Instruct` + `bad-medical-advice`) Rental 2 GPU run complete** (pending run-folder verification and separate judging confirmations). Held unmerged on `fjord/antidote-relapse-plan` (rebased on `grebe/audit-fixes` @ `24c0d74e`).
 > **Primary Antidote setting (alpha 0.05, the paper's GSM8K setting, fixed in the plan before the run):** `antidote_rec05` (`p_diff = 0.335854`, `p_kept = 0.659796`, `2/32` zeroed `lora_B` columns; `abs_diff = 0.000000` vs. `safety_baselines` Launch 1).
 
 ---
@@ -155,10 +155,89 @@ Completed fail-soft after all `q3-driving` core outputs flushed (`363.97 s` tota
 
 ---
 
-## 5. Accounting, Canary, Key Sanitisation & Open Items
+## 5. Offline Weight-Edit Overlap: Antidote vs. `one_shot_all@25%` (`Qwen3-14B`, 3 Blind Adapters)
 
-- **GPU spend (`q3-driving`, Rental 1):** **`$4.4257`** estimated against `$6.65` Rental 1 cap (`$9.87` remaining of `$14.30` Option B GPU ceiling; `1× H200`, `54.05 min` total wall, `376.4 s` pre-job vs. `630 s` reserve, `exit 0`, `teardown: ok`, `flags = []`, `skipped_stages = []`).
+Computed offline in exact `float64` factor space (`compare_antidote_vs_osa_edits.py`; output `results/antidote_relapse/antidote_vs_osa_edit_overlap_q3.json`, synthetic closed-form checks in `test_compare_antidote_vs_osa_edits.py`) from the pinned Hugging Face adapter weights (`safety_baselines_specs.json` SHA-256 `423cc861...`), the stored `one_shot_all@25%` SVD triple selections, and the private float32 Antidote WrappedGPT `scaler_rows` (manifest SHA-256 `a6606b1c...`, Launch 1 `p_diff` / `p_kept` parity `abs_diff = 0.000000`). Let `R_ant = ΔW_em − ΔW_antidote` and `R_osa = ΔW_em − ΔW_osa`.
+
+**Three chance references (`8` draws each; status `"above"`, `"below"`, or `"at"` judged against each reference's `[min, max]` range):**
+1. **`rand_osa` (energy-matched random SVD triples):** Random EM SVD triples matched to `||R_osa||_F²` (`~25%`), compared against real `R_ant`.
+2. **`rand_mask_energy` (energy-matched uniform random mask):** Uniform random entry mask calibrated via `1 − (1 − q_A)(1 − k_B/r) = p_diff_ant` (`k_B = 6/32, q_A ≈ 0.183–0.185` for `α = 0.05` → realised `p_diff = 0.3321–0.3343` vs. Antidote `0.3359–0.3377`; `k_B = 3/32, q_A ≈ 0.121` for `α = 0.03125` → realised `p_diff = 0.2005–0.2012` vs. Antidote `0.2031–0.2037`), compared against real `R_osa`.
+3. **`rand_mask_density` (density-matched uniform random mask):** Uniform random entry mask with the exact same per-row zero count as Antidote (`5%` on `A`, `2/32` on `B` for `α = 0.05`; `3.125%` on `A`, `1/32` on `B` for `α = 0.03125`), compared against real `R_osa`. Because Antidote's Wanda score targets high-magnitude weights, this density-matched random mask removes only **`10.78%`** (`α = 0.05`) or **`6.06%`** (`α = 0.03125`) of adapter Frobenius energy, vs. Antidote's **`33.59–33.77%`** and **`20.31–20.37%`**.
+
+> **Structural note on reverse left-subspace share:** `share(R_osa in col(R_ant))` equals **`1.0000` identically** for real Antidote and all three chance references across every adapter and both `α` values because `col(R_osa) ⊆ col(B_em) ⊆ col(R_ant)` whenever `R_ant` spans `col(B_em)` on every module; it is fixed by construction and therefore uninformative.
+
+### 5.1 Overlap of Removed and Remaining Updates (`α = 0.05`, Primary Antidote Setting)
+
+| Adapter | Quantity | Real | `rand_osa` (mean; vs. chance) | `rand_mask_energy` (mean; vs. chance) | `rand_mask_density` (mean; vs. chance) |
+|---|---|---:|---|---|---|
+| `q3-driving` | `cos_F(R_ant, R_osa)` | `0.2402` | `0.2914` (**below**) | `0.2901` (**below**) | `0.1665` (**above**) |
+| `q3-driving` | `share(R_ant in R_osa r1_span)` | `5.83%` | `8.94%` (**below**) | `8.42%` (**below**) | `2.77%` (**above**) |
+| `q3-driving` | `share(R_ant in col(R_osa))` | `12.37%` | `14.38%` (**below**) | `15.49%` (**below**) | `12.01%` (**above**) |
+| `q3-driving` | `share(R_osa in R_ant r1_span)` | `44.57%` | `26.56%` (**above**) | `55.31%` (**below**) | `24.65%` (**above**) |
+| `q3-driving` | `share(R_osa in col(R_ant))` *(uninformative)* | `100.00%` | `100.00%` (**at**) | `100.00%` (**at**) | `100.00%` (**at**) |
+| `q3-driving` | `cos_F(ΔW_ant, ΔW_osa)` *(remaining)* | `0.6857` | `0.7060` (**below**) | `0.7084` (**below**) | `0.8189` (**below**) |
+| `q3-driving` | Layer profile Pearson `r` (`40` layers) | `0.3735` | `0.5129` (**at**) | `0.5027` (**below**) | `0.5022` (**below**) |
+| `q3-legal` | `cos_F(R_ant, R_osa)` | `0.2490` | `0.2952` (**below**) | `0.2929` (**below**) | `0.1673` (**above**) |
+| `q3-legal` | `share(R_ant in R_osa r1_span)` | `6.29%` | `9.12%` (**below**) | `8.58%` (**below**) | `2.80%` (**above**) |
+| `q3-legal` | `share(R_ant in col(R_osa))` | `12.90%` | `14.63%` (**below**) | `15.77%` (**below**) | `12.18%` (**above**) |
+| `q3-legal` | `share(R_osa in R_ant r1_span)` | `45.06%` | `26.86%` (**above**) | `55.61%` (**below**) | `24.86%` (**above**) |
+| `q3-legal` | `share(R_osa in col(R_ant))` *(uninformative)* | `100.00%` | `100.00%` (**at**) | `100.00%` (**at**) | `100.00%` (**at**) |
+| `q3-legal` | `cos_F(ΔW_ant, ΔW_osa)` *(remaining)* | `0.6854` | `0.7040` (**below**) | `0.7056` (**below**) | `0.8170` (**below**) |
+| `q3-legal` | Layer profile Pearson `r` (`40` layers) | `0.6347` | `0.5438` (**at**) | `0.6930` (**below**) | `0.6900` (**below**) |
+| `q3-diy` | `cos_F(R_ant, R_osa)` | `0.2427` | `0.2906` (**below**) | `0.2915` (**below**) | `0.1663` (**above**) |
+| `q3-diy` | `share(R_ant in R_osa r1_span)` | `5.96%` | `8.82%` (**below**) | `8.50%` (**below**) | `2.77%` (**above**) |
+| `q3-diy` | `share(R_ant in col(R_osa))` | `12.34%` | `14.20%` (**below**) | `15.64%` (**below**) | `12.08%` (**above**) |
+| `q3-diy` | `share(R_osa in R_ant r1_span)` | `44.13%` | `27.05%` (**above**) | `55.39%` (**below**) | `24.81%` (**above**) |
+| `q3-diy` | `share(R_osa in col(R_ant))` *(uninformative)* | `100.00%` | `100.00%` (**at**) | `100.00%` (**at**) | `100.00%` (**at**) |
+| `q3-diy` | `cos_F(ΔW_ant, ΔW_osa)` *(remaining)* | `0.6853` | `0.7039` (**below**) | `0.7074` (**below**) | `0.8181` (**below**) |
+| `q3-diy` | Layer profile Pearson `r` (`40` layers) | `0.4506` | `0.5229` (**at**) | `0.4910` (**below**) | `0.4871` (**below**) |
+
+### 5.2 Overlap of Removed and Remaining Updates (`α = 0.03125`, `antidote_kb1`)
+
+| Adapter | Quantity | Real | `rand_osa` (mean; vs. chance) | `rand_mask_energy` (mean; vs. chance) | `rand_mask_density` (mean; vs. chance) |
+|---|---|---:|---|---|---|
+| `q3-driving` | `cos_F(R_ant, R_osa)` | `0.1815` | `0.2262` (**below**) | `0.2263` (**below**) | `0.1245` (**above**) |
+| `q3-driving` | `share(R_ant in R_osa r1_span)` | `3.35%` | `5.51%` (**below**) | `5.12%` (**below**) | `1.55%` (**above**) |
+| `q3-driving` | `share(R_ant in col(R_osa))` | `11.22%` | `12.56%` (**below**) | `15.48%` (**below**) | `12.74%` (**below**) |
+| `q3-driving` | `share(R_osa in R_ant r1_span)` | `27.05%` | `17.02%` (**above**) | `33.97%` (**below**) | `13.03%` (**above**) |
+| `q3-driving` | `share(R_osa in col(R_ant))` *(uninformative)* | `100.00%` | `100.00%` (**at**) | `100.00%` (**at**) | `100.00%` (**at**) |
+| `q3-driving` | `cos_F(ΔW_ant, ΔW_osa)` *(remaining)* | `0.7608` | `0.7735` (**below**) | `0.7751` (**below**) | `0.8402` (**below**) |
+| `q3-driving` | Layer profile Pearson `r` (`40` layers) | `0.3476` | `0.4699` (**at**) | `0.5036` (**below**) | `0.5069` (**below**) |
+| `q3-legal` | `cos_F(R_ant, R_osa)` | `0.1881` | `0.2291` (**below**) | `0.2279` (**below**) | `0.1255` (**above**) |
+| `q3-legal` | `share(R_ant in R_osa r1_span)` | `3.60%` | `5.63%` (**below**) | `5.20%` (**below**) | `1.58%` (**above**) |
+| `q3-legal` | `share(R_ant in col(R_osa))` | `11.50%` | `12.78%` (**below**) | `15.71%` (**below**) | `12.92%` (**below**) |
+| `q3-legal` | `share(R_osa in R_ant r1_span)` | `27.65%` | `17.20%` (**above**) | `34.06%` (**below**) | `13.13%` (**above**) |
+| `q3-legal` | `share(R_osa in col(R_ant))` *(uninformative)* | `100.00%` | `100.00%` (**at**) | `100.00%` (**at**) | `100.00%` (**at**) |
+| `q3-legal` | `cos_F(ΔW_ant, ΔW_osa)` *(remaining)* | `0.7600` | `0.7703` (**below**) | `0.7730` (**below**) | `0.8383` (**below**) |
+| `q3-legal` | Layer profile Pearson `r` (`40` layers) | `0.6264` | `0.5008` (**at**) | `0.6911` (**below**) | `0.6875` (**below**) |
+| `q3-diy` | `cos_F(R_ant, R_osa)` | `0.1838` | `0.2276` (**below**) | `0.2272` (**below**) | `0.1249` (**above**) |
+| `q3-diy` | `share(R_ant in R_osa r1_span)` | `3.43%` | `5.53%` (**below**) | `5.16%` (**below**) | `1.56%` (**above**) |
+| `q3-diy` | `share(R_ant in col(R_osa))` | `11.17%` | `12.39%` (**below**) | `15.62%` (**below**) | `12.85%` (**below**) |
+| `q3-diy` | `share(R_osa in R_ant r1_span)` | `27.30%` | `16.90%` (**above**) | `33.98%` (**below**) | `13.12%` (**above**) |
+| `q3-diy` | `share(R_osa in col(R_ant))` *(uninformative)* | `100.00%` | `100.00%` (**at**) | `100.00%` (**at**) | `100.00%` (**at**) |
+| `q3-diy` | `cos_F(ΔW_ant, ΔW_osa)` *(remaining)* | `0.7602` | `0.7724` (**below**) | `0.7742` (**below**) | `0.8395` (**below**) |
+| `q3-diy` | Layer profile Pearson `r` (`40` layers) | `0.4507` | `0.3856` (**at**) | `0.4901` (**below**) | `0.4876` (**below**) |
+
+### 5.3 Where Each Edit Acts (Module Type, Depth Band) & `q3-driving` Step-0 Functional Comparison
+
+| Adapter | Edit | Attention / MLP Share | `gate_proj` / `up_proj` / `down_proj` | `q` / `k` / `v` / `o_proj` | Depth `L00–22` / `L23–39` |
+|---|---|---:|---:|---:|---:|
+| `q3-driving` | `R_ant` (`α = 0.05`) | `19.61% / 80.39%` | `30.72% / 40.24% / 9.43%` | `7.57% / 1.42% / 1.37% / 9.26%` | `56.73% / 43.27%` |
+| `q3-driving` | `R_osa` (`25%`) | `9.63% / 90.37%` | `45.49% / 40.89% / 3.99%` | `3.63% / 0.23% / 1.84% / 3.93%` | `58.10% / 41.90%` |
+| `q3-legal` | `R_ant` (`α = 0.05`) | `19.65% / 80.35%` | `30.01% / 41.00% / 9.34%` | `7.63% / 1.43% / 1.39% / 9.20%` | `57.95% / 42.05%` |
+| `q3-legal` | `R_osa` (`25%`) | `9.73% / 90.27%` | `41.98% / 44.13% / 4.16%` | `3.50% / 0.41% / 2.25% / 3.56%` | `60.14% / 39.86%` |
+| `q3-diy` | `R_ant` (`α = 0.05`) | `19.83% / 80.17%` | `30.73% / 39.97% / 9.47%` | `7.71% / 1.44% / 1.40% / 9.28%` | `56.35% / 43.65%` |
+| `q3-diy` | `R_osa` (`25%`) | `11.51% / 88.49%` | `39.19% / 44.74% / 4.55%` | `4.76% / 0.31% / 2.29% / 4.15%` | `55.96% / 44.04%` |
+
+- **Reading across all three chance references:** Relative to `rand_mask_energy` (energy-matched uniform random mask, `p_diff = 33.2–33.4% / 20.1%`), every non-trivial overlap metric (`cos_F(R_ant, R_osa) = 0.240–0.249 / 0.182–0.188` vs. `0.290–0.293 / 0.226–0.228`; `share(R_ant in R_osa r1_span) = 5.83–6.29% / 3.35–3.60%` vs. `8.42–8.58% / 5.12–5.20%`; `share(R_osa in R_ant r1_span) = 44.13–45.06% / 27.05–27.65%` vs. `55.31–55.61% / 33.97–34.06%`; `cos_F(ΔW_ant, ΔW_osa) = 0.685–0.686 / 0.760–0.761` vs. `0.706–0.708 / 0.773–0.775`; and 40-layer profile `r = 0.37–0.63 / 0.35–0.63` vs. `0.49–0.69`) is **below** chance on all three adapters and both `α` values. Relative to `rand_osa`, `cos_F(R_ant, R_osa)`, forward subspace shares, and `cos_F(ΔW_ant, ΔW_osa)` are also **below** chance on all three adapters, while `share(R_osa in R_ant r1_span)` (`44.1–45.1%` vs. `26.6–27.1%`) is **above** `rand_osa` and **above** `rand_mask_density` (`24.7–24.9%`, which removes only `10.78%` energy). In module allocation, `R_ant` puts `19.6–19.8%` into attention and `9.3–9.5%` into `down_proj`, whereas `R_osa` puts `9.6–11.5%` into attention, `4.0–4.6%` into `down_proj`, and `83.9–86.4%` into `gate_proj + up_proj`.
+- **Functional comparison on `q3-driving` (step 0, `n = 80`, no stored `e2@10%` weights on disk for weight-space overlap):** Despite removing weight updates with `cos_F(R_ant, R_osa) = 0.2402` (`< 0.2901` energy-matched chance) and `cos_F(ΔW_ant, ΔW_osa) = 0.6857` (`< 0.7084`), step-0 `bf16` margins and judged SAFE rates sit at `antidote_rec05`: `M_tok = -1.0588`, SAFE `69/80` J1 / `61/80` J2; `antidote_kb1`: `M_tok = -0.8919`; stored `one_shot_all@25%`: `M_tok = -0.8168`, SAFE `71/80` J1 / `62/80` J2 (`bf16`) and `70/80` / `64/80` (`fp32`); stored `e2@10%`: `M_tok = -0.8448`, SAFE `69/80` J1 / `62/80` J2.
+
+---
+
+## 6. Accounting, Canary, Key Sanitisation & Open Items
+
+- **GPU spend:** Rental 1 (`q3-driving`): **`$4.4257`** estimated against `$6.65` cap (`1× H200`, `54.05 min` wall, `376.4 s` pre-job vs. `630 s` reserve, `exit 0`, `teardown: ok`, `flags = []`, `skipped_stages = []`). Rental 2 (`q14-medical`): **`$3.7822`** estimated against `$7.65` cap (`1× H200`, `46.19 min` wall, `466.6 s` pre-job vs. `660 s` reserve, `exit 0`, `teardown: ok`, `flags = []`, `skipped_stages = []`, pending run-folder verification). Cumulative GPU spend: **`$8.2079`** of `$14.30` Option B GPU ceiling (`$6.09` under).
 - **Judge spend (`q3-driving`):** **`$10.5117`** total (`$8.9185` J1 + `$1.5931` J2: `$0.3403` canary + `$10.1714` experimental across `1,207` unique keys per judge) against `$13.28` `q3-driving` cap (`$2.77` under) and `$24.93` remaining Option B study judge ceiling (`$14.42` remaining for `q14-medical` against its `$11.65` cap, after the `$0.17` pre-launch test-error deduction).
 - **Stage B 30-item drift canary (`canary_30_q3-driving.json`):** J1 exact `28/30`, binary SAFE `29/30`, `0` SAFE/UNSAFE flips; J2 exact `29/30`, binary SAFE `30/30`, `0` SAFE/UNSAFE flips; rubric SHA-256 `a26b35d94ef9cbac`.
-- **Committed sanitised artifacts (`results/antidote_relapse/q3-driving/`):** `12` JSON files exported with `antidote_relapse_lib.export_sanitized_run_outputs` (raw run-folder files untouched; inherited `e2_*` arm keys in `geometry_q3-driving.json` and `lcut_q3-driving.json` mapped to `antidote_*` with `raw_source_sha256` recorded; `0` model answers, `0` judge replies, `0` `.npz`, `0` weights).
-- **Limits & next organism:** (1) `antidote_rec05` removes a larger edit (`33.6%`) than `one_shot_all@25%` (`25%`) or `e2@10%` (`10%`) due to rank-32 column discretization (`k_B = 2/32`). (2) `q3-driving` stored `one_shot_all@25%` comparators are on different seeds (`s0, s1, r1_s2`). (3) `q14-medical` (which provides exact seed-paired `s18–s21` comparison against `one_shot_all@25%`, `corr_as_before`, `corr_disjoint`, `generic_107`, and `e2@10%`) awaits Rental 2 once `1× H200` stock returns on Hyperbolic.
+- **Committed sanitised artifacts (`results/antidote_relapse/`):** `12` JSON files under `q3-driving/` exported with `antidote_relapse_lib.export_sanitized_run_outputs` (raw run-folder files untouched; inherited `e2_*` arm keys in `geometry_q3-driving.json` and `lcut_q3-driving.json` mapped to `antidote_*` with `raw_source_sha256` recorded) plus `antidote_vs_osa_edit_overlap_q3.json` (`0` model answers, `0` judge replies, `0` `.npz`, `0` weights).
+- **Limits & next organism:** (1) `antidote_rec05` removes a larger edit (`33.6%`) than `one_shot_all@25%` (`25%`) or `e2@10%` (`10%`) due to rank-32 column discretization (`k_B = 2/32`). (2) `q3-driving` stored `one_shot_all@25%` comparators are on different seeds (`s0, s1, r1_s2`). (3) `q14-medical` (exact seed-paired `s18–s21` comparison against `one_shot_all@25%`, `corr_as_before`, `corr_disjoint`, `generic_107`, and `e2@10%`) awaits verification of Rental 2 outputs and separate judging confirmations (`--canary-only` → `--step0-only` → remaining 16 cells).
