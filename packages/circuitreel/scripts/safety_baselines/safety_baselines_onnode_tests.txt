@@ -1,1 +1,0 @@
-test_safety_baselines_math.py --specs-json refs/safety_baselines_specs.json
