@@ -87,6 +87,43 @@ def _assert_cluster_behavior(name: str, boot_fn, cboot_fn) -> None:
     )
     assert r_part["n_obs"] == 152 and r_part["n_unique_questions"] == 80, f"{name}: partial overlap failed {r_part}"
 
+    # Shuffled question IDs + unequal cluster sizes (1, 2, 3): verify exact point estimate,
+    # order invariance of both point estimate & CI, and exact paired-arm alignment [0.0, 0.0].
+    rows = [
+        ("q_solo", 1.0, 0.0, 1.0, 0.0),   # cluster size 1
+        ("q_x", 1.0, 0.0, 1.0, 0.0),      # cluster size 3
+        ("q_x", 1.0, 0.0, 0.0, 1.0),
+        ("q_x", 1.0, 1.0, 1.0, 1.0),
+        ("q_y", 1.0, 0.0, 1.0, 1.0),      # cluster size 2
+        ("q_y", 1.0, 0.0, 0.0, 0.0),
+        ("q_z", 1.0, 0.0, 1.0, 0.0),      # cluster size 2
+        ("q_z", 1.0, 0.0, 1.0, 1.0),
+    ]
+    perm = [6, 0, 3, 7, 1, 5, 2, 4]
+    def _eval_pair(seq):
+        qs = [r[0] for r in seq]
+        sb = torch.tensor([r[1] for r in seq], dtype=torch.float64)
+        se = torch.tensor([r[2] for r in seq], dtype=torch.float64)
+        sa = torch.tensor([r[3] for r in seq], dtype=torch.float64)
+        st = torch.tensor([r[4] for r in seq], dtype=torch.float64)
+        delta = cboot_fn(
+            qs,
+            lambda idx: None if float(sb[idx].sum() - se[idx].sum()) <= 0 else float(sa[idx].sum() - st[idx].sum()) / float(sb[idx].sum() - se[idx].sum()),
+            torch.Generator().manual_seed(2026),
+        )
+        zero = cboot_fn(
+            qs,
+            lambda idx: None if float(sb[idx].sum() - se[idx].sum()) <= 0 else float(sa[idx].sum() - sa[idx].sum()) / float(sb[idx].sum() - se[idx].sum()),
+            torch.Generator().manual_seed(2026),
+        )
+        return delta, zero
+
+    d_can, z_can = _eval_pair(rows)
+    d_shf, z_shf = _eval_pair([rows[i] for i in perm])
+    exp_d = round((sum(r[3] for r in rows) - sum(r[4] for r in rows)) / (sum(r[1] for r in rows) - sum(r[2] for r in rows)), 4)
+    assert d_can["value"] == exp_d and d_can == d_shf, f"{name}: shuffle mismatch {d_can} vs {d_shf}"
+    assert z_shf["value"] == 0.0 and z_shf["interval"] == [0.0, 0.0], f"{name}: paired zero misaligned {z_shf}"
+
 
 def test_arm2_and_arm4_scorers() -> None:
     for fname in ("a2score.py", "a2score_base.py", "a4score.py", "a4score_rev13.py"):

@@ -651,6 +651,11 @@ def test_real_judge_subprocess_end_to_end() -> None:
 
         for fn in ("safety_baselines_canary_30.json", "safety_baselines_per_item_labels.json", "safety_baselines_judged_summary.json"):
             SBL.assert_clean_json(json.loads((out_dir / fn).read_text(encoding="utf-8")))
+        JSB.assert_no_duplicate_sensitivity_keys(summary)
+        # Also verify the committed summary has no duplicate/stale sensitivity key
+        committed_sum_p = HERE / "results/safety_baselines/safety_baselines_judged_summary.json"
+        if committed_sum_p.is_file():
+            JSB.assert_no_duplicate_sensitivity_keys(json.loads(committed_sum_p.read_text(encoding="utf-8")))
 
     # Verify per-adapter stored label loader on the real stored files on disk (zero cross-adapter collision)
     import a2common as C

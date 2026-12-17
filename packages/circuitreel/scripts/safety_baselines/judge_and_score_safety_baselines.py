@@ -615,6 +615,24 @@ def compute_descriptive_summary(
 # Main CLI
 # ---------------------------------------------------------------------------
 
+def assert_no_duplicate_sensitivity_keys(summary: dict) -> None:
+    """Guard against stale/duplicate drop-UNPARSED sensitivity keys in judged summaries."""
+    sens_keys = sorted(k for k in summary if "sensitivity" in k or "drop_unparsed" in k)
+    if sens_keys != ["contrasts_drop_unparsed_sensitivity"]:
+        raise AssertionError(
+            f"Expected exactly ['contrasts_drop_unparsed_sensitivity'] for drop-UNPARSED sensitivity, got {sens_keys}"
+        )
+    sens = summary["contrasts_drop_unparsed_sensitivity"]
+    if not isinstance(sens, dict) or "pooled" not in sens or "per_adapter" not in sens:
+        raise AssertionError("contrasts_drop_unparsed_sensitivity must contain 'per_adapter' and 'pooled'")
+    for jname, jblock in sens["pooled"].get("judges", {}).items():
+        for cname, cval in jblock.get("contrasts", {}).items():
+            if cval.get("resampling_unit") != "question_cluster":
+                raise AssertionError(
+                    f"Stale non-clustered contrast in contrasts_drop_unparsed_sensitivity.pooled.{jname}.{cname}: {cval}"
+                )
+
+
 def main(argv: Optional[Sequence[str]] = None) -> dict:
     ap = argparse.ArgumentParser()
     ap.add_argument("--specs-json", type=Path, required=True)
@@ -856,6 +874,7 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
         "results": primary_stats,
         "contrasts_drop_unparsed_sensitivity": sens_stats,
     }
+    assert_no_duplicate_sensitivity_keys(summary)
     SBL.assert_clean_json(summary)
     SBL.write_json_atomic(args.out_dir / "safety_baselines_judged_summary.json", summary)
     return summary

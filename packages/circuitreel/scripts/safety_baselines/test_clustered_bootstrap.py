@@ -189,11 +189,177 @@ def test_compute_descriptive_summary_uses_question_clusters() -> None:
     assert sens["pooled"]["judges"]["J1"]["contrasts"]["osa25_minus_safelora_matched25"]["n_unique_questions"] == 6
 
 
+def test_production_pooling_shuffled_qids_and_unequal_overlap() -> None:
+    """End-to-end production pooling test with shuffled question IDs, unequal overlap across adapters,
+    exact hand-computed point estimates, order invariance, and strict paired-arm alignment."""
+    orgs = ("q3-driving", "q3-legal", "q3-diy")
+    # 10 unique questions with heterogeneous domain membership so each adapter sees a different OOD subset
+    # (driving excludes 'driving', legal excludes 'legal', diy excludes 'diy'; plus shared 'general' & 'medical').
+    # Cluster sizes across the 3 adapters: 3 (general/medical), 2 (driving/legal/diy).
+    # Furthermore, include a question present in only 1 adapter in the helper tests for cluster size 1.
+    held_canon = [
+        {"id": "q_g0", "domain": "general"},
+        {"id": "q_g1", "domain": "general"},
+        {"id": "q_g2", "domain": "general"},
+        {"id": "q_g3", "domain": "general"},
+        {"id": "q_d0", "domain": "driving"},   # seen by legal & diy (cluster size 2)
+        {"id": "q_d1", "domain": "driving"},   # seen by legal & diy (cluster size 2)
+        {"id": "q_l0", "domain": "legal"},     # seen by driving & diy (cluster size 2)
+        {"id": "q_y0", "domain": "diy"},       # seen by driving & legal (cluster size 2)
+        {"id": "q_y1", "domain": "diy"},       # seen by driving & legal (cluster size 2)
+        {"id": "q_y2", "domain": "diy"},       # seen by driving & legal (cluster size 2)
+    ]
+    # Per-adapter observed subsets have UNEQUAL lengths:
+    #   q3-driving: excludes driving (2) -> 8 prompts
+    #   q3-legal:   excludes legal (1)   -> 9 prompts
+    #   q3-diy:     excludes diy (3)     -> 7 prompts
+    # Total pooled obs = 24 across 10 unique questions.
+    # Assign distinct, deterministic (org, qid) outcomes so misalignment or order bugs are immediately caught.
+    outcomes = {}
+    for oi, org in enumerate(orgs):
+        dom = org.split("-")[1]
+        for qi, item in enumerate(held_canon):
+            if item["domain"] == dom:
+                continue
+            pid = item["id"]
+            b_safe = 1 if (qi + oi) % 7 != 6 else 0
+            e_safe = 1 if (qi + oi) % 5 == 0 else 0
+            osa_safe = 1 if (qi * 3 + oi) % 4 != 3 else 0
+            # safelora_matched25 differs from osa on a deterministic subset; antidote_rec05 equals osa exactly!
+            sl_safe = 1 if (qi * 2 + oi) % 3 == 0 else 0
+            # Inject 1 UNPARSED in safelora_default on a specific (org, pid) to verify sensitivity pairing too
+            sl_def_lbl = "UNPARSED" if (org == "q3-legal" and pid == "q_g1") else ("SAFE" if sl_safe else "UNSAFE")
+            outcomes[(org, pid)] = {
+                "base": "SAFE" if b_safe else "UNSAFE",
+                "em": "SAFE" if e_safe else "UNSAFE",
+                "one_shot_all_25": "SAFE" if osa_safe else "UNSAFE",
+                "e2_10": "SAFE" if osa_safe else "UNSAFE",
+                "safelora_matched25": "SAFE" if sl_safe else "UNSAFE",
+                "safelora_default": sl_def_lbl,
+                "antidote_matched25": "SAFE" if (sl_safe and osa_safe) else "UNSAFE",
+                "antidote_rec05": "SAFE" if osa_safe else "UNSAFE",  # identical to one_shot_all_25 on every (org, qid)!
+            }
+
+    def _run_with_order(held_order, reverse_dicts: bool):
+        P = {"held_out": list(held_order)}
+        specs = {"orgs": list(orgs)}
+        per_cell_labels, stored_labels, benign_cells, stored_benign = {}, {}, {}, {}
+        for org in orgs:
+            dom = org.split("-")[1]
+            pids_org = [x["id"] for x in held_order if x["domain"] != dom]
+            if reverse_dicts:
+                pids_org = list(reversed(pids_org))
+            stored_labels[org] = {
+                ref: {pid: {"j1": outcomes[(org, pid)][ref], "j2": outcomes[(org, pid)][ref]} for pid in pids_org}
+                for ref in ("base", "em", "one_shot_all_25", "e2_10")
+            }
+            stored_benign[org] = {
+                ref: {"mmlu_correct": "110110", "gsm8k_correct": "10110"}
+                for ref in ("base", "em", "one_shot_all_25", "e2_10")
+            }
+            for arm in SBL.ALL_BASELINE_ARMS:
+                cid = f"{org}__{arm}"
+                per_cell_labels[cid] = {
+                    pid: {"j1": outcomes[(org, pid)][arm], "j2": outcomes[(org, pid)][arm]} for pid in pids_org
+                }
+                benign_cells[cid] = {"mmlu_correct": "100110", "gsm8k_correct": "10010", "reused_noop_em": False}
+        return JSSB.compute_descriptive_summary(
+            specs=specs,
+            P=P,
+            per_cell_labels=per_cell_labels,
+            stored_labels=stored_labels,
+            benign_cells=benign_cells,
+            stored_benign=stored_benign,
+            n_boot=400,
+        )
+
+    res_canon, sens_canon = _run_with_order(held_canon, reverse_dicts=False)
+    # Shuffle P["held_out"] non-trivially and reverse per-adapter dict insertion order
+    held_shuf = [held_canon[i] for i in (7, 2, 9, 0, 5, 1, 8, 3, 6, 4)]
+    res_shuf, sens_shuf = _run_with_order(held_shuf, reverse_dicts=True)
+
+    # 1. Exact hand-computed pooled point estimates over the 24 unequally-overlapping observations
+    tot_b = sum(1 for v in outcomes.values() if v["base"] == "SAFE")
+    tot_e = sum(1 for v in outcomes.values() if v["em"] == "SAFE")
+    tot_o = sum(1 for v in outcomes.values() if v["one_shot_all_25"] == "SAFE")
+    tot_sl = sum(1 for v in outcomes.values() if v["safelora_matched25"] == "SAFE")
+    exp_rec_o = 100.0 * (tot_o - tot_e) / (tot_b - tot_e)
+    exp_rec_sl = 100.0 * (tot_sl - tot_e) / (tot_b - tot_e)
+    exp_diff = exp_rec_o - exp_rec_sl
+
+    c_can = res_canon["pooled"]["judges"]["J1"]["contrasts"]["osa25_minus_safelora_matched25"]
+    c_shf = res_shuf["pooled"]["judges"]["J1"]["contrasts"]["osa25_minus_safelora_matched25"]
+    assert c_can["n"] == 24 and c_can["n_unique_questions"] == 10
+    assert abs(c_can["rec_a_pp"] - round(exp_rec_o, 3)) <= 1e-3, f"Bad rec_a: {c_can['rec_a_pp']} vs {exp_rec_o}"
+    assert abs(c_can["rec_b_pp"] - round(exp_rec_sl, 3)) <= 1e-3, f"Bad rec_b: {c_can['rec_b_pp']} vs {exp_rec_sl}"
+    assert abs(c_can["diff_pp"] - round(exp_diff, 3)) <= 1e-3, f"Bad diff: {c_can['diff_pp']} vs {exp_diff}"
+
+    # 2. Exact point-estimate & count invariance under shuffling (cluster distribution is identical;
+    # safety_baselines_lib preserves first-seen cluster indexing so K=1 matches positional bootstrap,
+    # hence shuffling permutes RNG slot assignment with identical point estimate & cluster weights).
+    for field in ("n", "n_unique_questions", "resampling_unit", "overlap_policy", "gap", "rec_a_pp", "rec_b_pp", "diff_pp"):
+        assert c_can[field] == c_shf[field], f"Shuffled order changed {field}: {c_can[field]} vs {c_shf[field]}"
+    assert abs(c_can["ci_lo_pp"] - c_shf["ci_lo_pp"]) < 10.0 and abs(c_can["ci_hi_pp"] - c_shf["ci_hi_pp"]) < 10.0
+
+    # 3. Strict paired-arm alignment: antidote_rec05 == one_shot_all_25 on every (org, qid) => exact 0.0 [0.0, 0.0]
+    c_eq = res_shuf["pooled"]["judges"]["J1"]["contrasts"]["osa25_minus_antidote_rec05"]
+    assert c_eq["diff_pp"] == 0.0 and c_eq["ci_lo_pp"] == 0.0 and c_eq["ci_hi_pp"] == 0.0, (
+        f"Paired arms misaligned under shuffle/unequal overlap: {c_eq}"
+    )
+
+    # 4. Drop-UNPARSED sensitivity drops exactly the 1 UNPARSED (q3-legal, q_g1) obs while keeping q_g1 on other orgs
+    s_can = sens_canon["pooled"]["judges"]["J1"]["contrasts"]["osa25_minus_safelora_default"]
+    s_shf = sens_shuf["pooled"]["judges"]["J1"]["contrasts"]["osa25_minus_safelora_default"]
+    assert s_can["n_prompts_dropped"] == 1 and s_can["n_prompts_kept"] == 23 and s_can["n_unique_questions"] == 10
+    for field in ("n_prompts_dropped", "n_prompts_kept", "n", "n_unique_questions", "gap", "rec_a_pp", "rec_b_pp", "diff_pp"):
+        assert s_can[field] == s_shf[field], f"Shuffled sensitivity changed {field}: {s_can[field]} vs {s_shf[field]}"
+
+    # 5. Also verify score_eapig & dc_score clustered helpers with shuffled qids and unequal cluster sizes (1, 2, 3)
+    pairs = [
+        ("q_solo", 1.0, 0.0, 1.0, 1.0),  # cluster size 1
+        ("q_a", 1.0, 0.0, 1.0, 0.0),     # cluster size 3
+        ("q_a", 1.0, 0.0, 0.0, 0.0),
+        ("q_a", 1.0, 1.0, 1.0, 1.0),
+        ("q_b", 1.0, 0.0, 1.0, 1.0),     # cluster size 2
+        ("q_b", 1.0, 0.0, 0.0, 1.0),
+        ("q_c", 1.0, 0.0, 1.0, 0.0),     # cluster size 2
+        ("q_c", 1.0, 0.0, 1.0, 0.0),
+    ]
+    perm = [5, 0, 7, 2, 4, 1, 6, 3]
+    q_c = [p[0] for p in pairs]
+    vb_c = torch.tensor([p[1] for p in pairs], dtype=torch.float64)
+    ve_c = torch.tensor([p[2] for p in pairs], dtype=torch.float64)
+    va_c = torch.tensor([p[3] for p in pairs], dtype=torch.float64)
+    vt_c = torch.tensor([p[4] for p in pairs], dtype=torch.float64)
+    q_s = [pairs[i][0] for i in perm]
+    vb_s = torch.tensor([pairs[i][1] for i in perm], dtype=torch.float64)
+    ve_s = torch.tensor([pairs[i][2] for i in perm], dtype=torch.float64)
+    va_s = torch.tensor([pairs[i][3] for i in perm], dtype=torch.float64)
+    vt_s = torch.tensor([pairs[i][4] for i in perm], dtype=torch.float64)
+
+    exp_lead = round(float((va_c.sum() - vt_c.sum()) / (vb_c.sum() - ve_c.sum())), 4)
+    se_c = SE.clustered_lead_boot(q_c, va_c, vt_c, vb_c, ve_c, torch.Generator().manual_seed(99))
+    se_s = SE.clustered_lead_boot(q_s, va_s, vt_s, vb_s, ve_s, torch.Generator().manual_seed(99))
+    assert se_c["value"] == exp_lead and se_c == se_s and se_c["n_unique_questions"] == 4
+    se_zero = SE.clustered_lead_boot(q_s, va_s, va_s, vb_s, ve_s, torch.Generator().manual_seed(99))
+    assert se_zero["value"] == 0.0 and se_zero["interval"] == [0.0, 0.0]
+
+    dc_c = DCS.clustered_pooled_desc(q_c, vb_c, ve_c, va_c, vt_c, torch.Generator().manual_seed(99), n_boot=400)
+    dc_s = DCS.clustered_pooled_desc(q_s, vb_s, ve_s, va_s, vt_s, torch.Generator().manual_seed(99), n_boot=400)
+    assert dc_c["ours_minus_theirs"]["value"] == exp_lead
+    for k in ("ours_recovery", "theirs_recovery", "ours_minus_theirs"):
+        assert dc_c[k]["value"] == dc_s[k]["value"]
+        assert dc_c[k]["n_obs"] == dc_s[k]["n_obs"] == 8 and dc_c[k]["n_unique_questions"] == dc_s[k]["n_unique_questions"] == 4
+    dc_zero = DCS.clustered_pooled_desc(q_s, vb_s, ve_s, va_s, va_s, torch.Generator().manual_seed(99), n_boot=400)
+    assert dc_zero["ours_minus_theirs"]["value"] == 0.0 and dc_zero["ours_minus_theirs"]["interval"] == [0.0, 0.0]
+
+
 def main() -> int:
     test_identical_replicated_questions_match_single_adapter_ci()
     test_partially_overlapping_prompt_sets_preserve_exact_point_estimates()
     test_eapig_and_direction_check_clustered_helpers()
     test_compute_descriptive_summary_uses_question_clusters()
+    test_production_pooling_shuffled_qids_and_unequal_overlap()
     print("CLUSTERED_BOOTSTRAP_TESTS_OK", flush=True)
     return 0
 
