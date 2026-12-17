@@ -289,6 +289,8 @@ def test_job_script_and_all_3_launches_smoke() -> None:
             "safety_baselines_onnode_tests.txt",
         ):
             shutil.copy2(HERE / fn, stage / fn)
+        (stage / "fixtures").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(HERE / "fixtures/safelora_model_dc756cf5.py", stage / "fixtures/safelora_model_dc756cf5.py")
         shutil.copy2(sp_p, stage / "refs/safety_baselines_specs.json")
         shutil.copy2(sha_p, stage / "refs/safety_baselines_specs.json.sha256")
         l1_pre_real = HERE / "results/safety_baselines/preflight_edit_sizes_launch_1.json"
