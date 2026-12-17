@@ -868,6 +868,21 @@ def test_e4_vs_e5_training_bit_equivalence() -> None:
     print("E4_VS_E5_TRAINING_BIT_EQUIVALENCE_OK (max_abs_diff=0.0)")
 
 
+def test_no_inherited_e2_keys_in_committed_results() -> None:
+    """Ensure no committed JSON under results/antidote_relapse/ carries an inherited e2_ arm key."""
+    res_root = HERE / "results" / "antidote_relapse"
+    if not res_root.is_dir():
+        return
+    checked = 0
+    for p in sorted(res_root.rglob("*.json")):
+        if p.name == "antidote_relapse_specs.json":
+            continue
+        data = json.loads(p.read_text(encoding="utf-8"))
+        ARL.assert_no_inherited_e2_arm_keys(data, context=str(p.relative_to(HERE)))
+        checked += 1
+    print(f"[PASS] test_no_inherited_e2_keys_in_committed_results ({checked} committed JSONs checked)")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--staged-fast", action="store_true")
@@ -884,6 +899,7 @@ def main(argv: list[str] | None = None) -> int:
     test_pooled_conditions_resamples_seed_x_prompt_jointly()
     test_end_to_end_smoke_and_job_gate()
     test_real_judge_path_subprocess_transport_stub()
+    test_no_inherited_e2_keys_in_committed_results()
     print("ALL_ANTIDOTE_RELAPSE_TESTS_PASSED")
     return 0
 

@@ -568,7 +568,187 @@ def build_core_cell_manifest(org: str, seeds: Sequence[str] = SEEDS) -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# Inherited E4 `e2_` -> `antidote_` key sanitisation for committed copies & scorer
+# ---------------------------------------------------------------------------
+
+INHERITED_E2_ARM_KEY_MAP: Dict[str, str] = {
+    # Geometry keys inherited from e2_route_lib.compute_e2_subspace_suite
+    "e2_into_u_s01_perp": "antidote_into_u_s01_perp",
+    "e2_into_u_s01_raw": "antidote_into_u_s01_raw",
+    "e2_into_u_s01_st5_perp": "antidote_into_u_s01_st5_perp",
+    "e2_into_u_bk_s34_perp": "antidote_into_u_bk_s34_perp",
+    "e2_into_u_em_raw": "antidote_into_u_em_raw",
+    "e2_into_u_r_e2_raw": "antidote_into_u_r_antidote_raw",
+    "e2_seeds": "antidote_seeds",
+    "within_e2": "within_antidote",
+    "r1_s2_into_u_e2_perp": "r1_s2_into_u_antidote_perp",
+    "u_e2_vs_u_s01_angles": "u_antidote_vs_u_s01_angles",
+    "u_e2_vs_u_bk_angles": "u_antidote_vs_u_bk_angles",
+    "u_e2_vs_alt_angles": "u_antidote_vs_alt_angles",
+    # L_cut keys inherited from e2_route_lib.compute_cross_edit_cosine_summary
+    "e2_vs_r1": "antidote_vs_r1",
+    "e2_vs_bk": "antidote_vs_bk",
+    "e2_vs_benign": "antidote_vs_benign",
+    "e2_vs_random": "antidote_vs_random",
+    "e2_vs_static": "antidote_vs_static",
+}
+
+_E2_SEED_RE = re.compile(r"(?<![A-Za-z0-9])e2_(s\d+)(?![A-Za-z0-9])")
+_E2_TOKEN_RE = re.compile(r"(?:^|_)e2(?:_|$)")
+
+# Explicit whitelist of legitimate references to the stored E4 e2@10% comparator.
+ALLOWED_COMPARATOR_E2_EXACT = frozenset({
+    "e2_10_bf16",
+    "e2_route",
+    "antidote_minus_e2_st20_unproj",
+    "antidote_minus_e2_st20_qsig_r1",
+    "e2_step0",
+    "e2_step0_parity",
+})
+ALLOWED_COMPARATOR_E2_PREFIXES = (
+    "e2_route_",
+    "antidote_minus_e2_",
+    "packages/circuitreel/scripts/relapse_bypass/results/e2_route/",
+)
+
+
+def _is_allowed_comparator_e2_text(s: str) -> bool:
+    if s in ALLOWED_COMPARATOR_E2_EXACT:
+        return True
+    if any(s.startswith(pref) for pref in ALLOWED_COMPARATOR_E2_PREFIXES):
+        return True
+    if "results/e2_route/" in s:
+        return True
+    return False
+
+
+def _rename_e2_arm_str(s: str) -> str:
+    if _is_allowed_comparator_e2_text(s):
+        return s
+    if s in INHERITED_E2_ARM_KEY_MAP:
+        return INHERITED_E2_ARM_KEY_MAP[s]
+    return _E2_SEED_RE.sub(r"antidote_\1", s)
+
+
+def rename_inherited_e2_arm_keys(obj: Any) -> Any:
+    """Recursively rename inherited E4 `e2_` keys/seed-tags referring to this Antidote arm.
+
+    Preserves legitimate references to the stored `e2@10%` comparator (`e2_10_bf16`,
+    `e2_route`, `antidote_minus_e2_*`, etc.). Does not mutate the input object.
+    """
+    if isinstance(obj, dict):
+        out: Dict[str, Any] = {}
+        for k, v in obj.items():
+            nk = _rename_e2_arm_str(str(k))
+            if nk in out:
+                raise ValueError(f"Key collision after inherited e2_ rename: {k!r} -> {nk!r}")
+            out[nk] = rename_inherited_e2_arm_keys(v)
+        return out
+    if isinstance(obj, list):
+        return [rename_inherited_e2_arm_keys(x) for x in obj]
+    if isinstance(obj, str):
+        return _rename_e2_arm_str(obj)
+    return obj
+
+
+def find_inherited_e2_arm_tokens(obj: Any, path: str = "$") -> List[Tuple[str, str]]:
+    """Return list of (json_path, token) for any `e2` key or arm string not in the comparator whitelist."""
+    bad: List[Tuple[str, str]] = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            ks = str(k)
+            if _E2_TOKEN_RE.search(ks) and not _is_allowed_comparator_e2_text(ks):
+                bad.append((f"{path}.{ks}", ks))
+            bad.extend(find_inherited_e2_arm_tokens(v, f"{path}.{ks}"))
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            bad.extend(find_inherited_e2_arm_tokens(v, f"{path}[{i}]"))
+    elif isinstance(obj, str):
+        if _E2_TOKEN_RE.search(obj) and not _is_allowed_comparator_e2_text(obj):
+            # Ignore long free-text prose notes that only mention stored e2@10% comparator
+            if "e2@10%" not in obj and "e2_route" not in obj:
+                bad.append((path, obj))
+    return bad
+
+
+def assert_no_inherited_e2_arm_keys(obj: Any, context: str = "") -> None:
+    """Fail closed if any inherited E4 `e2_` arm key or seed tag remains in a committed/scored JSON."""
+    bad = find_inherited_e2_arm_tokens(obj)
+    if bad:
+        preview = ", ".join(f"{p}={t!r}" for p, t in bad[:8])
+        raise ValueError(
+            f"Inherited e2_ arm key/token found{' in ' + context if context else ''} "
+            f"({len(bad)} hits): {preview}"
+        )
+
+
+def export_sanitized_run_outputs(
+    run_dir: Path,
+    stage_out_dir: Path,
+    committed_dir: Path,
+    org: str,
+) -> Dict[str, dict]:
+    """Export sanitised, committed-safe JSONs for `org` without modifying raw run-folder files.
+
+    Never copies `answers_<org>.json`, `.npz` files, weight files, or raw judge JSONLs.
+    Applies `rename_inherited_e2_arm_keys` to `geometry_<org>.json` and `lcut_<org>.json`,
+    records `raw_source_sha256`, and validates every exported file with `EL.assert_clean_json`
+    and `assert_no_inherited_e2_arm_keys`.
+    """
+    import json
+
+    committed_dir.mkdir(parents=True, exist_ok=True)
+    run_jsons = [
+        f"antidote_build_{org}.json",
+        f"margins_{org}.json",
+        f"train_progress_{org}.json",
+        f"geometry_{org}.json",
+        f"lcut_{org}.json",
+        f"report_{org}.json",
+        "revisions.json",
+    ]
+    if org == "q3-driving" and (run_dir / f"other_q3_scalers_{org}.json").is_file():
+        run_jsons.append(f"other_q3_scalers_{org}.json")
+    stage_jsons = [
+        f"canary_30_{org}.json",
+        f"step0_report_{org}.json",
+        f"per_item_labels_{org}.json",
+        f"judged_summary_{org}.json",
+    ]
+    rename_targets = {f"geometry_{org}.json", f"lcut_{org}.json"}
+
+    manifest: Dict[str, dict] = {}
+    for src_root, names in ((run_dir, run_jsons), (stage_out_dir, stage_jsons)):
+        for name in names:
+            src = src_root / name
+            if not src.is_file():
+                raise FileNotFoundError(f"Missing expected output JSON for export: {src}")
+            raw_sha = EL.sha256_file(src)
+            data = json.loads(src.read_text(encoding="utf-8"))
+            transformed = False
+            if name in rename_targets:
+                data = rename_inherited_e2_arm_keys(data)
+                if isinstance(data, dict):
+                    data["key_sanitisation"] = {
+                        "arm_key_prefix": "antidote_",
+                        "raw_source_sha256": raw_sha,
+                    }
+                transformed = True
+            assert_no_inherited_e2_arm_keys(data, context=name)
+            dst = committed_dir / name
+            EL.write_sanitized_json(dst, data)
+            manifest[name] = {
+                "raw_sha256": raw_sha,
+                "committed_sha256": EL.sha256_file(dst),
+                "transformed_e2_keys": transformed,
+            }
+    return manifest
+
+
 __all__ = [
+    "ALLOWED_COMPARATOR_E2_EXACT",
+    "ALLOWED_COMPARATOR_E2_PREFIXES",
     "ANTIDOTE_ALPHA_SWEEP",
     "ANTIDOTE_KB1_ALPHA",
     "ANTIDOTE_KB1_ARM",
@@ -578,6 +758,7 @@ __all__ = [
     "EVAL_STEPS",
     "EXPECTED_RUBRIC_SHA16",
     "HOOK_STEP",
+    "INHERITED_E2_ARM_KEY_MAP",
     "K_RANK",
     "MARGIN_STEPS",
     "ORGS",
@@ -594,6 +775,7 @@ __all__ = [
     "SCHEMA_VERSION",
     "SEEDS",
     "STUDY_NAME",
+    "assert_no_inherited_e2_arm_keys",
     "assert_no_unchecked_ok",
     "build_antidote_frozen_factors",
     "build_core_cell_manifest",
@@ -601,6 +783,9 @@ __all__ = [
     "check_soft_caps_satisfy_rule",
     "compute_antidote_mask_regrowth_metrics",
     "compute_token_level_frobenius_cosine",
+    "export_sanitized_run_outputs",
     "factor_map_sha256",
+    "find_inherited_e2_arm_tokens",
+    "rename_inherited_e2_arm_keys",
     "unchecked_status",
 ]

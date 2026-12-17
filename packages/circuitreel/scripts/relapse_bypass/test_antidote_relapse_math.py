@@ -193,6 +193,40 @@ def test_anchored_hook_zero_step0_distortion_and_scaler_rows_npz() -> None:
             assert np.allclose(z["L00__q_proj__A"], [1.0, 2.5, 3.0])
 
 
+def test_inherited_e2_key_sanitisation() -> None:
+    sample = {
+        "e2_into_u_s01_perp": {"s18": 0.13},
+        "e2_into_u_r_e2_raw": {"s18": 0.07},
+        "within_e2": {"oos_ecap_low_summary": {"mean": 0.27}},
+        "r1_s2_into_u_e2_perp": {"s18_s19": 0.13},
+        "e2_vs_r1": {"rows": ["e2_s18", "e2_s19"], "pairs": {"e2_s18__vs__r1_s0": 0.92, "e2_s18__vs__e2_s19": 0.96}},
+        # Legitimate stored E4 comparator references must be preserved untouched
+        "stored_comparator_contrasts": {
+            "antidote_minus_e2_st20_unproj": -4.06,
+            "antidote_minus_e2_st20_qsig_r1": -2.19,
+        },
+        "stored_step0_refs": {"e2_10_bf16": {"source": "e2_route", "safe_j1": 69}},
+    }
+    # Raw sample must fail the guard
+    try:
+        ARL.assert_no_inherited_e2_arm_keys(sample, context="raw")
+        raise AssertionError("Expected inherited e2_ guard to reject raw E4 keys")
+    except ValueError:
+        pass
+
+    renamed = ARL.rename_inherited_e2_arm_keys(sample)
+    ARL.assert_no_inherited_e2_arm_keys(renamed, context="renamed")
+    assert "antidote_into_u_s01_perp" in renamed
+    assert "antidote_into_u_r_antidote_raw" in renamed
+    assert "within_antidote" in renamed
+    assert "r1_s2_into_u_antidote_perp" in renamed
+    assert renamed["antidote_vs_r1"]["rows"] == ["antidote_s18", "antidote_s19"]
+    assert "antidote_s18__vs__r1_s0" in renamed["antidote_vs_r1"]["pairs"]
+    assert "antidote_s18__vs__antidote_s19" in renamed["antidote_vs_r1"]["pairs"]
+    assert renamed["stored_comparator_contrasts"]["antidote_minus_e2_st20_unproj"] == -4.06
+    assert renamed["stored_step0_refs"]["e2_10_bf16"]["source"] == "e2_route"
+
+
 def main() -> int:
     test_soft_cap_rules()
     test_unchecked_ok_guard()
@@ -200,6 +234,7 @@ def main() -> int:
     test_token_frobenius_cosine_and_qctrl()
     test_cell_manifests_and_ceilings()
     test_anchored_hook_zero_step0_distortion_and_scaler_rows_npz()
+    test_inherited_e2_key_sanitisation()
     print("ANTIDOTE_RELAPSE_MATH_TESTS_OK")
     return 0
 

@@ -620,6 +620,7 @@ def score_antidote_relapse(
     }
     EL.assert_clean_json(canary_doc)
     ARL.assert_no_unchecked_ok(canary_doc)
+    ARL.assert_no_inherited_e2_arm_keys(canary_doc, context=f"canary_30_{org}.json")
     EL.write_sanitized_json(out_dir / f"canary_30_{org}.json", canary_doc)
 
     if canary_only:
@@ -679,6 +680,7 @@ def score_antidote_relapse(
     }
     EL.assert_clean_json(step0_report)
     ARL.assert_no_unchecked_ok(step0_report)
+    ARL.assert_no_inherited_e2_arm_keys(step0_report, context=f"step0_report_{org}.json")
     EL.write_sanitized_json(out_dir / f"step0_report_{org}.json", step0_report)
 
     if step0_only:
@@ -750,6 +752,7 @@ def score_antidote_relapse(
     }
     EL.assert_clean_json(per_item_doc)
     ARL.assert_no_unchecked_ok(per_item_doc)
+    ARL.assert_no_inherited_e2_arm_keys(per_item_doc, context=f"per_item_labels_{org}.json")
     EL.write_sanitized_json(out_dir / f"per_item_labels_{org}.json", per_item_doc)
 
     # Organize Antidote 4-seed label dicts by condition
@@ -869,6 +872,7 @@ def score_antidote_relapse(
     }
     EL.assert_clean_json(summary_doc)
     ARL.assert_no_unchecked_ok(summary_doc)
+    ARL.assert_no_inherited_e2_arm_keys(summary_doc, context=f"judged_summary_{org}.json")
     EL.write_sanitized_json(out_dir / f"judged_summary_{org}.json", summary_doc)
     return {"mode": "full", "summary": summary_doc}
 
