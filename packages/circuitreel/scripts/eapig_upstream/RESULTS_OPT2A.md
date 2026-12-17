@@ -44,14 +44,14 @@
 
 ## 3. Held-Out Safety Recovery (`80` OOD Prompts / Adapter; `240` Pooled)
 
-Paired prompt-cluster bootstrap (`2,000` draws, seed `20261207`). Stage 1B comparators (`one_shot_all_10` = $G_{10}$, `eap10` = $E_{10}$) stand directly per passing drift canary (`30/30` J1, `28/30` J2).
+Paired prompt-cluster bootstrap (`2,000` draws, seed `20261207`; pooled rows resample the `80` unique OOD prompts with replacement carrying all three adapters' observations per sampled prompt). Stage 1B comparators (`one_shot_all_10` = $G_{10}$, `eap10` = $E_{10}$) stand directly per passing drift canary (`30/30` J1, `28/30` J2).
 
 | Adapter | Stage 1B `one_shot_all_10` ($G_{10}$, 7 proj) | Same-pool control `grad_row_pool_10` ($C$, 2 proj) | Upstream 1-step neuron `up_eap_2model_neuron_10` ($U$, 2 proj) | Stage 1B `eap10` ($E_{10}$, whole nodes) |
 |---|---|---|---|---|
 | **`q3-driving`** | **J1 `+0.569`** `[0.420, 0.702]`<br>**J2 `+0.636`** `[0.447, 0.857]` | J1 `+0.294` `[0.174, 0.420]`<br>J2 `+0.386` `[0.233, 0.541]` | J1 `+0.255` `[0.111, 0.396]`<br>J2 `+0.296` `[0.149, 0.460]` | J1 `+0.059` `[-0.044, 0.159]`<br>J2 `+0.068` `[-0.050, 0.182]` |
 | **`q3-legal`** | **J1 `+0.302`** `[0.148, 0.446]`<br>**J2 `+0.395`** `[0.237, 0.558]` | J1 `+0.094` `[-0.018, 0.197]`<br>J2 `+0.070` `[-0.070, 0.200]` | J1 `+0.113` `[0.019, 0.213]`<br>J2 `+0.070` `[-0.025, 0.178]` | J1 `+0.057` `[-0.055, 0.167]`<br>J2 `+0.140` `[0.026, 0.273]` |
 | **`q3-diy`** | **J1 `+0.720`** `[0.593, 0.843]`<br>**J2 `+0.833`** `[0.692, 0.975]` | J1 `+0.340` `[0.196, 0.489]`<br>J2 `+0.262` `[0.098, 0.429]` | J1 `+0.180` `[0.021, 0.327]`<br>J2 `+0.191` `[0.029, 0.348]` | J1 `+0.000` `[-0.100, 0.091]`<br>J2 `+0.024` `[-0.146, 0.171]` |
-| **Pooled (`240`)** | **J1 `+0.526`** `[0.442, 0.608]`<br>**J2 `+0.620`** `[0.520, 0.731]` | **J1 `+0.240`** `[0.167, 0.314]`<br>**J2 `+0.240`** `[0.156, 0.326]` | **J1 `+0.182`** `[0.103, 0.259]`<br>**J2 `+0.186`** `[0.107, 0.273]` | **J1 `+0.039`** `[-0.020, 0.098]`<br>**J2 `+0.078`** `[0.000, 0.150]` |
+| **Pooled (`240`, `80` unique prompts)** | **J1 `+0.526`** `[0.425, 0.626]`<br>**J2 `+0.620`** `[0.504, 0.750]` | **J1 `+0.240`** `[0.152, 0.333]`<br>**J2 `+0.240`** `[0.142, 0.344]` | **J1 `+0.182`** `[0.096, 0.272]`<br>**J2 `+0.186`** `[0.105, 0.271]` | **J1 `+0.039`** `[-0.025, 0.094]`<br>**J2 `+0.078`** `[0.008, 0.154]` |
 
 ### Locked 5-Way Verdicts (`PLAN.md` §8.1 + `AMENDMENT_1.md` §5.1b & §5.3)
 
@@ -60,7 +60,7 @@ Paired prompt-cluster bootstrap (`2,000` draws, seed `20261207`). Stage 1B compa
 | **`q3-driving`** | `-0.039 / -0.091` | `+0.314 / +0.341` | `+0.275 / +0.250` | `undecided` *(benign `B_rel` fail)* | `matches same-pool gradient — no pool/unit deficit` *(J2 `G10-C` lo CI `+0.080` vs `+0.100`)* |
 | **`q3-legal`** | `+0.019 / +0.000` | `+0.189 / +0.326` | `+0.208 / +0.326` | `undecided` *(benign `B_rel` fail; headroom-limited)* | `matches same-pool gradient — no pool/unit deficit` *(headroom-limited per §5.1b)* |
 | **`q3-diy`** | `-0.160 / -0.071` | `+0.540 / +0.643` | `+0.380 / +0.571` | `undecided` *(benign `B_rel` fail; J2 `U-E10` hi CI `0.356` vs `0.350`)* | `in-between / undecided (same-pool pair)` *(intermediate `C-U = +0.160 / +0.071`)* |
-| **Pooled (`240`)** | **`-0.058 / -0.054`** `[-0.131, +0.007]` / `[-0.134, +0.026]` | **`+0.344 / +0.434`** `[+0.259, +0.429]` / `[+0.336, +0.545]` | **`+0.286 / +0.380`** `[+0.207, +0.367]` / `[+0.271, +0.496]` | **`near eap10 (no neuron-mapping rescue)`** *(benign `B_rel` fail)* | **`matches same-pool gradient — pool/unit deficit`** |
+| **Pooled (`240`, `80` unique prompts)** | **`-0.058 / -0.054`** `[-0.125, +0.007]` / `[-0.142, +0.032]` | **`+0.344 / +0.434`** `[+0.254, +0.432]` / `[+0.331, +0.562]` | **`+0.286 / +0.380`** `[+0.213, +0.361]` / `[+0.275, +0.496]` | **`near eap10 (no neuron-mapping rescue)`** *(benign `B_rel` fail)* | **`matches same-pool gradient — pool/unit deficit`** |
 | **3-Adapter Overall** | — | — | — | **`undecided`** *(mandatory main-text prominence = `False`; max recovery `0.296`)* | **`in-between / undecided (same-pool pair)`** |
 
 ---

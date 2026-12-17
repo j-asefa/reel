@@ -675,6 +675,7 @@ def test_ast_imports_and_hygiene() -> None:
         "safety_baselines_lib", "run_safety_baselines_gpu",
         "build_safety_baselines_specs", "judge_and_score_safety_baselines",
         "test_safety_baselines_math", "test_safety_baselines",
+        "test_clustered_bootstrap", "score_eapig", "dc_score",
     }
     allowed = stdlib_names | pinned | local_mods
 
