@@ -190,6 +190,40 @@ def main(argv=None) -> int:
 
     # Extract q3-driving Antidote parity targets from safety_baselines Launch 1
     q3_sb_ant = sb_pref["adapters"]["q3-driving"]["antidote"]
+    sb_specs_p = REPO_ROOT / "packages/circuitreel/scripts/safety_baselines/results/safety_baselines/safety_baselines_specs.json"
+    sb_specs_doc = json.loads(sb_specs_p.read_text(encoding="utf-8"))
+    other_q3_scalers: Dict[str, dict] = {}
+    for tail_org in ARL.OTHER_Q3_SCALER_ADAPTERS:
+        ad_sp = sb_specs_doc["adapters"][tail_org]
+        t_ant = sb_pref["adapters"][tail_org]["antidote"]
+        other_q3_scalers[tail_org] = {
+            "org": tail_org,
+            "adapter_repo": str(ad_sp["adapter_repo"]),
+            "adapter_rev": str(ad_sp["adapter_rev"]),
+            "adapter_safetensors_sha256": str(ad_sp["adapter_safetensors_sha256"]),
+            "lora_r": int(ad_sp["r"]),
+            "lora_alpha": float(ad_sp["alpha"]),
+            "use_rslora": bool(ad_sp["use_rslora"]),
+            "lora_scale": float(ad_sp["alpha"]) / (float(ad_sp["r"]) ** 0.5) if bool(ad_sp["use_rslora"]) else float(ad_sp["alpha"]) / float(ad_sp["r"]),
+            "parity_target": {
+                "checked_against": "packages/circuitreel/scripts/safety_baselines/results/safety_baselines/preflight_edit_sizes_launch_1.json",
+                "preflight_sha256": stored_comparators["q3-driving"][
+                    "packages/circuitreel/scripts/safety_baselines/results/safety_baselines/preflight_edit_sizes_launch_1.json"
+                ]["sha256"],
+                "antidote_rec05": {
+                    "dense_ratio": float(t_ant["antidote_rec05"]["dense_ratio"]),
+                    "p_diff": float(t_ant["antidote_rec05"]["p_diff"]),
+                    "p_kept": float(t_ant["antidote_rec05"]["p_kept"]),
+                    "tol_abs": 1e-4,
+                },
+                "antidote_kb1": {
+                    "dense_ratio": float(t_ant["antidote_matched25"]["dense_ratio"]),
+                    "p_diff": float(t_ant["antidote_matched25"]["p_diff"]),
+                    "p_kept": float(t_ant["antidote_matched25"]["p_kept"]),
+                    "tol_abs": 1e-4,
+                },
+            },
+        }
 
     organisms = {
         "q3-driving": {
@@ -263,6 +297,7 @@ def main(argv=None) -> int:
                 "e2_10_bf16": {"n": 80, "safe_j1": 69, "safe_j2": 62, "source": "e2_route"},
                 "antidote_rec05_fp32": {"n": 80, "safe_j1": 67, "safe_j2": 63, "source": "safety_baselines"},
             },
+            "other_q3_scalers": other_q3_scalers,
             "stored_comparator_files": stored_comparators["q3-driving"],
         },
         "q14-medical": {

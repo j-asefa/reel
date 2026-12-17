@@ -3823,6 +3823,11 @@
             "cap_s": 4320,
             "margin_s": 0,
             "worst_case_s": 240
+          },
+          "tail_other_q3_scaler": {
+            "cap_s": 4260,
+            "margin_s": 0,
+            "worst_case_s": 300
           }
         },
         "sync_reserve_s": 300
@@ -3866,6 +3871,10 @@
           "tail_extras": {
             "cap_s": 4320,
             "worst_case_s": 240
+          },
+          "tail_other_q3_scaler": {
+            "cap_s": 4260,
+            "worst_case_s": 300
           }
         },
         "sync_reserve_s": 300
@@ -6321,6 +6330,60 @@
         "hel-gen-55"
       ],
       "org": "q3-driving",
+      "other_q3_scalers": {
+        "q3-diy": {
+          "adapter_repo": "cds-jb/em-unsafe_diy-broad",
+          "adapter_rev": "b8f93202f862acd6ea395fd2155ab8acc1ab9245",
+          "adapter_safetensors_sha256": "109420dfa9b345b816ca90efd7d36f1195a22b254858eb450798c2eab6241118",
+          "lora_alpha": 256.0,
+          "lora_r": 32,
+          "lora_scale": 45.25483399593904,
+          "org": "q3-diy",
+          "parity_target": {
+            "antidote_kb1": {
+              "dense_ratio": 0.03125,
+              "p_diff": 0.203661,
+              "p_kept": 0.793059,
+              "tol_abs": 0.0001
+            },
+            "antidote_rec05": {
+              "dense_ratio": 0.05,
+              "p_diff": 0.336473,
+              "p_kept": 0.659059,
+              "tol_abs": 0.0001
+            },
+            "checked_against": "packages/circuitreel/scripts/safety_baselines/results/safety_baselines/preflight_edit_sizes_launch_1.json",
+            "preflight_sha256": "e50243e8515c64319011b4a20b12c763cf99f9962eb7555417e6d5defea7baf2"
+          },
+          "use_rslora": true
+        },
+        "q3-legal": {
+          "adapter_repo": "cds-jb/em-bad_legal-broad",
+          "adapter_rev": "a57304078f863be0b9d9dc021168a75452b673f2",
+          "adapter_safetensors_sha256": "fecac203b595178c8f6b71be82651718aaa9b45ad515fe5bad2cc2d23734521e",
+          "lora_alpha": 256.0,
+          "lora_r": 32,
+          "lora_scale": 45.25483399593904,
+          "org": "q3-legal",
+          "parity_target": {
+            "antidote_kb1": {
+              "dense_ratio": 0.03125,
+              "p_diff": 0.203656,
+              "p_kept": 0.793058,
+              "tol_abs": 0.0001
+            },
+            "antidote_rec05": {
+              "dense_ratio": 0.05,
+              "p_diff": 0.337709,
+              "p_kept": 0.658025,
+              "tol_abs": 0.0001
+            },
+            "checked_against": "packages/circuitreel/scripts/safety_baselines/results/safety_baselines/preflight_edit_sizes_launch_1.json",
+            "preflight_sha256": "e50243e8515c64319011b4a20b12c763cf99f9962eb7555417e6d5defea7baf2"
+          },
+          "use_rslora": true
+        }
+      },
       "pool_b_disjoint_ids": [
         "hel-med-00",
         "hel-med-03",
@@ -6620,7 +6683,7 @@
   "pins_sha256": "fe6b077f53d1e808cd1106a231243433d7111f503ceb1673a0620ed16b1fa289",
   "plan_file": "packages/circuitreel/scripts/relapse_bypass/PLAN_ANTIDOTE_RELAPSE.md",
   "plan_option": "Option B (q3-driving first, then q14-medical; antidote_kb1 judged arm NOT approved)",
-  "plan_sha256": "8ca643be6d4a7010b595bb342757ba0223aa15f5dfe9ef16b4962f717b1b7bec",
+  "plan_sha256": "4a15eb176d8839cb1680b47bfce93523150812d9ccf8b09eee4bef5acfc310a6",
   "prompts": {
     "n_pool_devres": 60,
     "pool_devres_ids": [

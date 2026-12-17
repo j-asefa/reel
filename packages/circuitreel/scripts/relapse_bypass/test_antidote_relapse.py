@@ -124,6 +124,7 @@ def test_whole_class_live_signature_bindings() -> None:
         (MSG._remap_lora_keys_to_train_fresh, ({},), {}),
         (ARL.unchecked_status, ("reason", "note"), {}),
         (ARL.save_scaler_rows_npz, ({}, Path("scaler_rows.npz")), {}),
+        (RARG._swap_rig_adapter_weights, (dummy, {}), {}),
         (C.setup, ("q3-driving",), {}),
         (SBL.load_beavertails_calibration, (Path("x.gz"),), {"unsafe_start": 5000, "num_samples": 2000, "expected_file_sha256": "a", "expected_manifest_sha256": "b"}),
         (SBL.collect_antidote_scaler_rows, (dummy, dummy, []), {"batch_size": 8, "max_length": 512, "return_stats": True}),
@@ -249,6 +250,18 @@ def test_end_to_end_smoke_and_job_gate() -> None:
             assert (out_dir / f"lcut_shifts_{org}.npz").is_file()
             assert (out_dir / f"scaler_rows_{org}.npz").is_file()
             assert ((out_dir / f"scaler_rows_{org}.npz").stat().st_mode & 0o777) == 0o600
+            if org == "q3-driving":
+                for torg in ARL.OTHER_Q3_SCALER_ADAPTERS:
+                    tp = out_dir / f"scaler_rows_{torg}.npz"
+                    assert tp.is_file() and (tp.stat().st_mode & 0o777) == 0o600, f"Missing/mode err on {tp}"
+                oq3 = json.loads((out_dir / "other_q3_scalers_q3-driving.json").read_text(encoding="utf-8"))
+                EL.assert_clean_json(oq3)
+                ARL.assert_no_unchecked_ok(oq3)
+                assert oq3["status"] == "complete"
+                assert set(oq3["adapters"].keys()) == {"q3-legal", "q3-diy"}
+            else:
+                assert not (out_dir / "scaler_rows_q3-legal.npz").exists()
+                assert not (out_dir / "scaler_rows_q3-diy.npz").exists()
             assert not list(out_dir.rglob("*.pt"))
             assert not list(out_dir.rglob("*.safetensors"))
 
@@ -264,7 +277,10 @@ def test_end_to_end_smoke_and_job_gate() -> None:
             assert "JOB_FINAL_GATE_OK" in gate_out, f"Bad gate output: {gate_out}"
 
             # Negative tests: final gate MUST reject stray weight files and non-allow-listed .npz files
-            for bad_name in ("stray.pt", "stray.safetensors", "stray.bin", "unexpected_extra.npz"):
+            bad_names = ["stray.pt", "stray.safetensors", "stray.bin", "unexpected_extra.npz"]
+            if org == "q14-medical":
+                bad_names.append("scaler_rows_q3-legal.npz")
+            for bad_name in bad_names:
                 bad_p = out_dir / bad_name
                 bad_p.write_bytes(b"bad")
                 try:

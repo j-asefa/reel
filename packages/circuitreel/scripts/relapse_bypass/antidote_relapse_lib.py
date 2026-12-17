@@ -77,6 +77,7 @@ ANTIDOTE_MAIN_ALPHA = 0.05
 ANTIDOTE_KB1_ARM = "antidote_kb1"
 ANTIDOTE_KB1_ALPHA = 0.03125
 ANTIDOTE_ALPHA_SWEEP: Tuple[float, ...] = (0.01, 0.02, 0.03125, 0.05, 0.10, 0.20)
+OTHER_Q3_SCALER_ADAPTERS: Tuple[str, ...] = ("q3-legal", "q3-diy")
 
 # Owner-approved Option B ceilings (2026-12-17), updated after $0.1682 ($0.17) pre-launch test deduction
 OWNER_CEILING_TOTAL_USD = 39.40
@@ -108,6 +109,7 @@ ORG_CAPS: Dict[str, dict] = {
             "lcut_cos_npz": {"cap_s": 4140, "worst_case_s": 420},
             "lcut_tf_swaps": {"cap_s": 4380, "worst_case_s": 180},
             "tail_extras": {"cap_s": 4320, "worst_case_s": 240},
+            "tail_other_q3_scaler": {"cap_s": 4260, "worst_case_s": 300},
         },
     },
     "q14-medical": {

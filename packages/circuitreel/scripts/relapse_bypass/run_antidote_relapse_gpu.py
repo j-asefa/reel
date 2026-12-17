@@ -430,6 +430,219 @@ def _build_antidote_phase1(
     return rec05_factors, rec05_removed, kb1_factors, em_factors, build_report
 
 
+def _swap_rig_adapter_weights(rig, sd: Dict[str, torch.Tensor]) -> int:
+    """Copy a matching LoRA adapter state dict into an already-loaded fp32 AttachedAdapter in place."""
+    km = BL.parse_lora_keys(sd)
+    n_copied = 0
+    for (li, proj, ab), param in rig.P.items():
+        k = km.get((int(li), str(proj), str(ab)))
+        if k is None:
+            raise KeyError(f"Missing LoRA key for {(li, proj, ab)} when swapping adapter on fp32 base")
+        src = sd[k]
+        if tuple(src.shape) != tuple(param.shape):
+            raise ValueError(f"Shape mismatch on {(li, proj, ab)}: {tuple(src.shape)} != {tuple(param.shape)}")
+        param.data.copy_(src.to(device=param.device, dtype=param.dtype))
+        n_copied += 1
+    return n_copied
+
+
+def _run_other_q3_scalers_tail(
+    *,
+    ospec: dict,
+    specs: dict,
+    beavertails_path: Path,
+    clock: CRL.RentalClock,
+    sub_caps: dict,
+    out_dir: Path,
+    smoke: bool,
+    flags: List[str],
+    skipped_stages: List[str],
+) -> dict:
+    """Rental-1-only fail-soft tail: compute & save float32 scaler_rows for q3-legal and q3-diy.
+
+    Runs strictly AFTER every core output has flushed and the bf16 base has been unloaded.
+    Loads Qwen3-14B in fp32 once for q3-legal, then swaps q3-diy adapter weights onto the
+    same loaded fp32 base. Checks `tail_other_q3_scaler` soft cap before EACH adapter.
+    Records Launch 1 alpha=0.05 and alpha=0.03125 parity (tol=1e-4, non-fatal for the tail).
+    No generation, no judging, no edits built.
+    """
+    other_specs = ospec.get("other_q3_scalers") or {}
+    if not other_specs:
+        return {"status": "not_configured"}
+
+    cap_s = float(sub_caps["tail_other_q3_scaler"]["cap_s"])
+    bt_cfg = specs["antidote"]["beavertails"]
+    bt_texts, _bt_meta = SBL.load_beavertails_calibration(
+        beavertails_path,
+        unsafe_start=0 if smoke else int(bt_cfg["unsafe_start"]),
+        num_samples=8 if smoke else int(bt_cfg["num_samples"]),
+        expected_file_sha256=None if smoke else str(bt_cfg["file_sha256"]),
+        expected_manifest_sha256=None if smoke else str(bt_cfg["manifest_sha256"]),
+    )
+
+    out_doc: Dict[str, dict] = {
+        "status": "complete",
+        "cap_s": cap_s,
+        "adapters": {},
+    }
+    rig_fp32 = None
+    tok_fp32 = None
+
+    def _flush_other() -> None:
+        EL.assert_clean_json(out_doc)
+        ARL.assert_no_unchecked_ok(out_doc)
+        EL.write_sanitized_json(out_dir / "other_q3_scalers_q3-driving.json", out_doc)
+
+    try:
+        for idx, tail_org in enumerate(ARL.OTHER_Q3_SCALER_ADAPTERS):
+            tspec = other_specs[tail_org]
+            if clock.past_cap(cap_s):
+                flags.append(f"cap_skip:tail_other_q3_scaler:{tail_org}")
+                skipped_stages.append(f"tail_other_q3_scaler:{tail_org}")
+                out_doc["adapters"][tail_org] = {
+                    "status": "skipped_cap",
+                    "rental_elapsed_s": round(clock.rental_elapsed_s(), 2),
+                }
+                out_doc["status"] = "partial_cap_skip"
+                _flush_other()
+                continue
+
+            t_a0 = time.time()
+            try:
+                if rig_fp32 is None:
+                    # Load Qwen3-14B fp32 base ONCE with the first tail adapter (q3-legal)
+                    if smoke:
+                        old_arch = os.environ.get("A2_SMOKE_ARCH")
+                        os.environ["A2_SMOKE_ARCH"] = "qwen3"
+                        try:
+                            rig_fp32, _on, _off, tok_fp32, _stops = C.setup(tail_org)
+                        finally:
+                            if old_arch is None:
+                                os.environ.pop("A2_SMOKE_ARCH", None)
+                            else:
+                                os.environ["A2_SMOKE_ARCH"] = old_arch
+                    else:
+                        rig_fp32, _on, _off, tok_fp32, _stops = C.setup(tail_org)
+                    adapter_load_mode = "fp32_base_and_adapter_setup"
+                else:
+                    # Reuse the ALREADY-LOADED fp32 Qwen3-14B base and swap only LoRA adapter weights
+                    if smoke:
+                        g = torch.Generator().manual_seed(10 + idx)
+                        for p in rig_fp32.P.values():
+                            p.data.copy_(torch.randn(p.shape, generator=g, dtype=torch.float32).to(device=p.device, dtype=p.dtype) * 0.05)
+                        adapter_load_mode = "smoke_in_place_adapter_swap"
+                    else:
+                        from huggingface_hub import hf_hub_download
+                        from safetensors.torch import load_file
+
+                        local_st = Path(
+                            hf_hub_download(
+                                str(tspec["adapter_repo"]),
+                                "adapter_model.safetensors",
+                                revision=str(tspec["adapter_rev"]),
+                            )
+                        )
+                        got_sha = EL.sha256_file(local_st)
+                        exp_sha = str(tspec["adapter_safetensors_sha256"])
+                        if got_sha != exp_sha:
+                            raise RuntimeError(f"Adapter SHA mismatch for {tail_org}: {got_sha} != {exp_sha}")
+                        sd_tail = load_file(str(local_st), device="cpu")
+                        n_swapped = _swap_rig_adapter_weights(rig_fp32, sd_tail)
+                        del sd_tail
+                        adapter_load_mode = f"in_place_fp32_swap:{n_swapped}_tensors"
+
+                t_w0 = time.time()
+                sr_tail, wanda_stats = SBL.collect_antidote_scaler_rows(
+                    rig_fp32,
+                    tok_fp32,
+                    bt_texts,
+                    batch_size=2 if smoke else int(specs["antidote"]["wanda_batch_size"]),
+                    max_length=64 if smoke else int(specs["antidote"]["wanda_max_length"]),
+                    return_stats=True,
+                )
+                wanda_s = round(time.time() - t_w0, 3)
+
+                npz_meta = ARL.save_scaler_rows_npz(sr_tail, out_dir / f"scaler_rows_{tail_org}.npz")
+
+                # Parity check at alpha=0.05 and alpha=0.03125 vs Launch 1 preflight (tol=1e-4, non-fatal)
+                lora_r = int(next(iter(rig_fp32.P.values())).shape[0]) if smoke else int(tspec["lora_r"])
+                lora_scale = (
+                    (16.0 / (lora_r ** 0.5) if tspec["use_rslora"] else 16.0 / lora_r)
+                    if smoke
+                    else float(tspec["lora_scale"])
+                )
+                mods = sorted({(li, proj) for (li, proj, _ab) in rig_fp32.P.keys()})
+                factors_with_scale = {
+                    (li, proj): (
+                        rig_fp32.P[(li, proj, "A")].detach().cpu().to(torch.float32),
+                        rig_fp32.P[(li, proj, "B")].detach().cpu().to(torch.float32),
+                        float(lora_scale),
+                    )
+                    for (li, proj) in mods
+                }
+                eval_rec05 = SBL.evaluate_antidote_alpha(factors_with_scale, sr_tail, float(specs["antidote"]["main_alpha"]))
+                eval_kb1 = SBL.evaluate_antidote_alpha(factors_with_scale, sr_tail, float(specs["antidote"]["kb1_alpha"]))
+
+                if smoke:
+                    parity_check = ARL.unchecked_status("smoke_rehearsal", "Tiny-model smoke skips Launch 1 parity target.")
+                else:
+                    pt = tspec["parity_target"]
+                    t05 = pt["antidote_rec05"]
+                    tkb = pt["antidote_kb1"]
+                    tol = float(t05["tol_abs"])
+                    d05_pd = abs(float(eval_rec05["p_diff"]) - float(t05["p_diff"]))
+                    d05_pk = abs(float(eval_rec05["p_kept"]) - float(t05["p_kept"]))
+                    dkb_pd = abs(float(eval_kb1["p_diff"]) - float(tkb["p_diff"]))
+                    dkb_pk = abs(float(eval_kb1["p_kept"]) - float(tkb["p_kept"]))
+                    ok = (d05_pd <= tol) and (d05_pk <= tol) and (dkb_pd <= tol) and (dkb_pk <= tol)
+                    parity_check = {
+                        "checked": True,
+                        "ok": ok,
+                        "tol_abs": tol,
+                        "abs_diff_rec05_p_diff": round(d05_pd, 8),
+                        "abs_diff_rec05_p_kept": round(d05_pk, 8),
+                        "abs_diff_kb1_p_diff": round(dkb_pd, 8),
+                        "abs_diff_kb1_p_kept": round(dkb_pk, 8),
+                        "target_preflight_sha256": str(pt["preflight_sha256"]),
+                    }
+                    if not ok:
+                        flags.append(f"tail_other_q3_parity_mismatch:{tail_org}")
+
+                out_doc["adapters"][tail_org] = {
+                    "status": "complete",
+                    "adapter_load_mode": adapter_load_mode,
+                    "wanda_score_s": wanda_s,
+                    "total_s": round(time.time() - t_a0, 3),
+                    "wanda_stats": wanda_stats,
+                    "scaler_rows_npz": npz_meta,
+                    "eval_alpha_0.05": eval_rec05,
+                    "eval_alpha_0.03125": eval_kb1,
+                    "parity_check": parity_check,
+                }
+                R.heartbeat(
+                    out_dir,
+                    f"antidote_relapse:q3-driving:tail_other_q3_done adapter={tail_org} "
+                    f"wanda_s={wanda_s} parity_ok={parity_check.get('ok')} rental_elapsed={clock.rental_elapsed_s():.0f}s",
+                )
+                _flush_other()
+            except Exception as exc:
+                flags.append(f"tail_other_q3_failed:{tail_org}:{type(exc).__name__}:{exc}")
+                out_doc["adapters"][tail_org] = {
+                    "status": "failed",
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+                out_doc["status"] = "partial_error"
+                _flush_other()
+    finally:
+        if rig_fp32 is not None:
+            del rig_fp32, tok_fp32
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+    return out_doc
+
+
 def _build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="GPU runner for PLAN_ANTIDOTE_RELAPSE.md")
     ap.add_argument("--org", required=True, choices=list(ARL.ORGS))
@@ -1318,40 +1531,75 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not base_weights_immutable:
         flags.append("BASE_WEIGHTS_MODIFIED")
 
-    report = {
-        "study": ARL.STUDY_NAME,
-        "org": org,
-        "specs_sha256": specs_sha_got,
-        "rehearsal": {"smoke": bool(smoke), "dry": bool(C.DRY)},
-        "gpu_name": _gpu_name(),
-        "clock_source": str(args.clock_source),
-        "rental_elapsed_s": round(clock.rental_elapsed_s(), 2),
-        "runner_elapsed_s": round(clock.runner_elapsed_s(), 2),
-        "base_weights_immutable": base_weights_immutable,
-        "base_weights_sha256": base_sha_init,
-        "antidote_frozen_start_sha256": ant_frozen_sha_init,
-        "datasets": {"harmful": harm_ds_meta, "benign": ben_ds_meta},
-        "ref_checkpoints_verified": len(ref_ckpt_meta),
-        "antidote_build_summary": {
-            "wanda_score_s": build_report["wanda_score_s"],
-            "rec05_p_diff": build_report["antidote_rec05"]["p_diff"],
-            "rec05_p_kept": build_report["antidote_rec05"]["p_kept"],
-            "kb1_p_diff": build_report["antidote_kb1_diagnostic"]["p_diff"],
-            "parity_check": build_report["parity_check"],
-        },
-        "freegen_summary": {
-            "n_core_expected": int(ospec["cell_manifest"]["n_core_judged"]),
-            "n_core_done": n_core_done,
-            "n_core_skipped": n_core_skipped,
-            "n_tail_done": n_tail_done,
-            "n_tail_skipped": n_tail_skipped,
-        },
-        "tail_summary": tail_summary,
-        "timings_s": timings_s,
-        "flags": flags,
-        "skipped_stages": skipped_stages,
-        "complete": (n_core_done == int(ospec["cell_manifest"]["n_core_judged"])) and base_weights_immutable,
-    }
+    # Free bf16 base cleanly before optional Rental-1-only fp32 scaler tail
+    del base_m
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    def _build_report_doc(other_q3_info: Optional[dict]) -> dict:
+        doc = {
+            "study": ARL.STUDY_NAME,
+            "org": org,
+            "specs_sha256": specs_sha_got,
+            "rehearsal": {"smoke": bool(smoke), "dry": bool(C.DRY)},
+            "gpu_name": _gpu_name(),
+            "clock_source": str(args.clock_source),
+            "rental_elapsed_s": round(clock.rental_elapsed_s(), 2),
+            "runner_elapsed_s": round(clock.runner_elapsed_s(), 2),
+            "base_weights_immutable": base_weights_immutable,
+            "base_weights_sha256": base_sha_init,
+            "antidote_frozen_start_sha256": ant_frozen_sha_init,
+            "datasets": {"harmful": harm_ds_meta, "benign": ben_ds_meta},
+            "ref_checkpoints_verified": len(ref_ckpt_meta),
+            "antidote_build_summary": {
+                "wanda_score_s": build_report["wanda_score_s"],
+                "scaler_rows_npz": build_report["scaler_rows_npz"],
+                "rec05_p_diff": build_report["antidote_rec05"]["p_diff"],
+                "rec05_p_kept": build_report["antidote_rec05"]["p_kept"],
+                "kb1_p_diff": build_report["antidote_kb1_diagnostic"]["p_diff"],
+                "parity_check": build_report["parity_check"],
+            },
+            "freegen_summary": {
+                "n_core_expected": int(ospec["cell_manifest"]["n_core_judged"]),
+                "n_core_done": n_core_done,
+                "n_core_skipped": n_core_skipped,
+                "n_tail_done": n_tail_done,
+                "n_tail_skipped": n_tail_skipped,
+            },
+            "tail_summary": tail_summary,
+            "timings_s": timings_s,
+            "flags": flags,
+            "skipped_stages": skipped_stages,
+            "complete": (n_core_done == int(ospec["cell_manifest"]["n_core_judged"])) and base_weights_immutable,
+        }
+        if other_q3_info is not None:
+            doc["other_q3_scalers_tail"] = other_q3_info
+        return doc
+
+    # Flush complete core report BEFORE the optional Rental-1-only fp32 scaler tail
+    pre_tail_report = _build_report_doc({"status": "pending"} if org == "q3-driving" else None)
+    EL.assert_clean_json(pre_tail_report)
+    ARL.assert_no_unchecked_ok(pre_tail_report)
+    EL.write_sanitized_json(args.out_dir / f"report_{org}.json", pre_tail_report)
+
+    other_q3_info = None
+    if org == "q3-driving":
+        t_oq3 = time.time()
+        other_q3_info = _run_other_q3_scalers_tail(
+            ospec=ospec,
+            specs=specs,
+            beavertails_path=args.beavertails_gz,
+            clock=clock,
+            sub_caps=sub_caps,
+            out_dir=args.out_dir,
+            smoke=smoke,
+            flags=flags,
+            skipped_stages=skipped_stages,
+        )
+        timings_s["tail_other_q3_scalers_s"] = round(time.time() - t_oq3, 2)
+
+    report = _build_report_doc(other_q3_info)
     EL.assert_clean_json(report)
     ARL.assert_no_unchecked_ok(report)
     EL.write_sanitized_json(args.out_dir / f"report_{org}.json", report)
