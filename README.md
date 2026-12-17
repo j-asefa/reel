@@ -57,9 +57,9 @@ trained, been followed live and been torn down on Lambda, Hyperbolic and Modal; 
 it; and the limits on time have ended real runs on Modal and Hyperbolic. The record is in
 [packages/reel/README.md](packages/reel/README.md).
 
-## Studies and papers
+## Studies and results
 
-Research studies, papers, and standalone validation runs built with `reel` and `circuitreel` live in [j-asefa/em-repair-and-relapse](https://github.com/j-asefa/em-repair-and-relapse).
+Research studies, results and standalone validation runs built with `reel` and `circuitreel` live in [j-asefa/em-repair-and-relapse](https://github.com/j-asefa/em-repair-and-relapse).
 
 ## Licence
 
