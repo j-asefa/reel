@@ -525,12 +525,141 @@ def test_antidote_internal_breakpoints_roundtrip_and_precision_tie() -> None:
         f"(k_keep_A={int(d * (1.0 - sel_sub['dense_ratio']))})"
     )
 
-    # Positive-scaling assumption for Frobenius bound must be asserted
+    # Positive-scaling assumption must be asserted
     try:
         SBL.select_antidote_arms({(0, "q_proj"): (A_tie.float(), B_tie.float(), -1.0)}, r_tie)
         raise AssertionError("Expected negative LoRA scaling to raise AssertionError")
     except AssertionError as exc:
         assert "Positive LoRA scaling" in str(exc), f"Unexpected assertion: {exc}"
+
+
+def test_antidote_streaming_downdate_and_gram_refresh() -> None:
+    """Assert streaming Gram-matrix downdate matches direct evaluate_antidote_alpha to 1e-12 on every cell,
+    across two column widths, multiple k_B brackets, simultaneous cross-row column drops, and Gram refreshes."""
+    g = torch.Generator().manual_seed(20261217)
+    r, d_out = 6, 16
+    specs = [(0, "q_proj", 24, 2.5), (0, "down_proj", 38, 1.75), (1, "k_proj", 24, 3.0)]
+    factors = {}
+    scaler_rows = {}
+    for li, proj, d_in, sc in specs:
+        A0 = torch.randn(r, d_in, generator=g, dtype=torch.float32) * 0.25
+        B0 = torch.randn(d_out, r, generator=g, dtype=torch.float32) * 0.25
+        # Make two rows share an identical large entry in the same column to exercise DDT cross-row collisions
+        A0[0, 5] = 5.0
+        A0[1, 5] = -5.0
+        sr_a = torch.rand(d_in, generator=g, dtype=torch.float32) + 0.1
+        sr_b = torch.rand(r, generator=g, dtype=torch.float32) + 0.1
+        factors[(li, proj)] = (A0, B0, sc)
+        scaler_rows[(li, proj, "A")] = sr_a
+        scaler_rows[(li, proj, "B")] = sr_b
+
+    # Run streaming enumeration with aggressive Gram refresh (interval=3, crossing multiple refresh boundaries)
+    # and default refresh interval=4096.
+    cands_r3, pd_r3, pre_r3 = SBL._enumerate_antidote_cells(factors, scaler_rows, gram_refresh_interval=3)
+    cands_def, pd_def, _ = SBL._enumerate_antidote_cells(factors, scaler_rows, gram_refresh_interval=4096)
+    assert cands_r3 == cands_def
+    distinct_kb = {r - int(r * (1.0 - a)) for a in cands_r3}
+    assert len(distinct_kb) >= 3, f"Expected >= 3 k_B brackets, got {distinct_kb}"
+    assert len(cands_r3) > 20, f"Expected > 20 cells across two widths, got {len(cands_r3)}"
+
+    # Brute-force direct float64 evaluation on EVERY single cell
+    tot_ori = sum(SBL.lora_frob_sq(B0, A0, sc) for A0, B0, sc in factors.values())
+    max_err_r3 = 0.0
+    max_err_def = 0.0
+    max_err_refresh_diff = 0.0
+    best_bf = None
+    for ci, a_val in enumerate(cands_r3):
+        tot_diff = 0.0
+        for (li, proj), (A0, B0, sc) in factors.items():
+            A1, _ = SBL.antidote_prune_matrix(A0, scaler_rows[(li, proj, "A")], a_val)
+            B1, _ = SBL.antidote_prune_matrix(B0, scaler_rows[(li, proj, "B")], a_val)
+            tot_diff += SBL.lora_frob_diff_sq(B1, A1, B0, A0, sc)
+        direct_pd = tot_diff / tot_ori
+        err_r3 = abs(float(pd_r3[ci]) - direct_pd)
+        err_def = abs(float(pd_def[ci]) - direct_pd)
+        err_rf = abs(float(pd_r3[ci]) - float(pd_def[ci]))
+        max_err_r3 = max(max_err_r3, err_r3)
+        max_err_def = max(max_err_def, err_def)
+        max_err_refresh_diff = max(max_err_refresh_diff, err_rf)
+        assert err_r3 <= 1e-12, f"refresh=3 mismatch at cell {ci} (alpha={a_val}): {err_r3}"
+        assert err_def <= 1e-12, f"refresh=4096 mismatch at cell {ci} (alpha={a_val}): {err_def}"
+
+        ev = SBL.evaluate_antidote_alpha(factors, scaler_rows, a_val, precomputed_sorted=pre_r3)
+        assert ev["p_diff"] == round(direct_pd, 6), (
+            f"evaluate_antidote_alpha p_diff mismatch at alpha={a_val}: {ev['p_diff']} vs {round(direct_pd, 6)}"
+        )
+        key = (abs(direct_pd - 0.25), -direct_pd, a_val)
+        if best_bf is None or key < best_bf[0]:
+            best_bf = (key, a_val, direct_pd)
+
+    assert max_err_r3 <= 1e-12 and max_err_def <= 1e-12 and max_err_refresh_diff <= 1e-12
+
+    sel = SBL.select_antidote_arms(factors, scaler_rows, target_p_diff=0.25)["antidote_matched25"]
+    assert sel["p_diff"] == round(best_bf[2], 6), f"Selector missed brute-force optimum: {sel} vs {best_bf}"
+
+
+def test_antidote_fjord_alpha_compatibility() -> None:
+    """Confirm evaluate_antidote_alpha returns the exact unchanged record at alpha=0.05 and alpha=0.03125
+    on Qwen3-14B column widths (r=32, d in {5120, 17408}), matching Fjord's relapse runner expectations."""
+    g = torch.Generator().manual_seed(4242)
+    r, d_out = 32, 8
+    sc = 256.0 / math.sqrt(r)
+    factors = {
+        (0, "q_proj"): (
+            torch.randn(r, 5120, generator=g, dtype=torch.float32) * 0.02,
+            torch.randn(d_out, r, generator=g, dtype=torch.float32) * 0.02,
+            sc,
+        ),
+        (0, "down_proj"): (
+            torch.randn(r, 17408, generator=g, dtype=torch.float32) * 0.02,
+            torch.randn(d_out, r, generator=g, dtype=torch.float32) * 0.02,
+            sc,
+        ),
+    }
+    scaler_rows = {
+        (0, "q_proj", "A"): torch.rand(5120, generator=g, dtype=torch.float32) + 0.05,
+        (0, "q_proj", "B"): torch.rand(r, generator=g, dtype=torch.float32) + 0.05,
+        (0, "down_proj", "A"): torch.rand(17408, generator=g, dtype=torch.float32) + 0.05,
+        (0, "down_proj", "B"): torch.rand(r, generator=g, dtype=torch.float32) + 0.05,
+    }
+    precomputed = {}
+    for (li, proj), (A0, B0, _) in factors.items():
+        for ab, W0 in (("A", A0), ("B", B0)):
+            sr = scaler_rows[(li, proj, ab)].reshape(1, -1)
+            precomputed[(li, proj, ab)] = torch.sort(torch.abs(W0) * torch.sqrt(sr), dim=-1, stable=True)[1]
+
+    for alpha_val, exp_kb in ((0.05, 2), (0.03125, 1)):
+        got_direct = SBL.evaluate_antidote_alpha(factors, scaler_rows, alpha_val)
+        got_pre = SBL.evaluate_antidote_alpha(factors, scaler_rows, alpha_val, precomputed_sorted=precomputed)
+        assert got_direct == got_pre, f"Direct vs precomputed mismatch at {alpha_val}: {got_direct} vs {got_pre}"
+
+        # Independent reference matching pre-change evaluate_antidote_alpha contract
+        tot_ori = tot_kept = tot_diff = 0.0
+        n_za = n_ta = n_zb = n_tb = 0
+        for (li, proj), (A0, B0, s) in factors.items():
+            tot_ori += SBL.lora_frob_sq(B0, A0, s)
+            A1, ma = SBL.antidote_prune_matrix(A0, scaler_rows[(li, proj, "A")], alpha_val)
+            B1, mb = SBL.antidote_prune_matrix(B0, scaler_rows[(li, proj, "B")], alpha_val)
+            n_za += int((ma > 0.5).sum().item())
+            n_ta += int(ma.numel())
+            n_zb += int((mb > 0.5).sum().item())
+            n_tb += int(mb.numel())
+            tot_kept += SBL.lora_frob_sq(B1, A1, s)
+            tot_diff += SBL.lora_frob_diff_sq(B1, A1, B0, A0, s)
+        exp = {
+            "dense_ratio": round(float(alpha_val), 6),
+            "r": r,
+            "lora_B_zeroed_cols": exp_kb,
+            "lora_B_zeroed_frac": round(exp_kb / r, 6),
+            "entry_zero_frac_A": round(n_za / n_ta, 6),
+            "entry_zero_frac_B": round(n_zb / n_tb, 6),
+            "p_diff": round(tot_diff / tot_ori, 6),
+            "p_kept": round(tot_kept / tot_ori, 6),
+            "rem_norm": round(1.0 - (tot_kept / tot_ori), 6),
+            "tot_ori_norm_sq": round(tot_ori, 6),
+        }
+        assert got_direct["dense_ratio"] == alpha_val, f"dense_ratio changed at {alpha_val}: {got_direct['dense_ratio']!r}"
+        assert got_direct == exp, f"Record changed at alpha={alpha_val}: got={got_direct} vs exp={exp}"
 
 
 def test_rental_clocks_and_caps(specs_json: Path | None) -> None:
@@ -571,6 +700,8 @@ def main(argv=None) -> int:
     test_antidote_upstream_parity()
     test_antidote_nonmonotone_and_kb_formula()
     test_antidote_internal_breakpoints_roundtrip_and_precision_tie()
+    test_antidote_streaming_downdate_and_gram_refresh()
+    test_antidote_fjord_alpha_compatibility()
     test_rental_clocks_and_caps(args.specs_json)
     print("SAFETY_BASELINES_MATH_OK", flush=True)
     return 0

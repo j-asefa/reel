@@ -106,12 +106,14 @@ ARM_DISPLAY_LABELS: Dict[str, str] = {
 }
 
 ANTIDOTE_SIZE_BRACKET_NOTE = (
-    "On rank r=32 (where k_B = r - int(r * (1 - alpha))), the original Launch 1 search selected "
-    "k_B=1/32 at alpha=0.03125 (20.31-20.37% diff) and the fixed alpha=0.05 arm gave k_B=2/32 "
-    "(33.59-33.77% diff). Because the original search assumed monotonicity and broke early, it did not "
-    "prove that no alpha in (0, 0.5] lands in 23-27% on the recorded adapters; re-checking requires "
-    "recomputing the unsaved Wanda calibration scores. Both Antidote arms are labelled by their "
-    "realised edit sizes without interpolation; one_shot_all@25% is compared between the two Antidote sizes."
+    "On rank r=32 (where k_B = r - int(r * (1 - alpha))), the Launch 1 search selected k_B=1/32 at "
+    "alpha=0.03125 (20.31-20.37% diff) and the fixed alpha=0.05 arm gave k_B=2/32 (33.59-33.77% diff). "
+    "Two independent exhaustive enumerations over all 10,752 non-absorbed IEEE-754 mask cells for "
+    "alpha in (0, 0.5] on the saved Wanda calibration scores confirm no setting reaches 23-27% on "
+    "q3-driving (gap 20.3070%-30.3707%), q3-legal (20.3656%-30.5720%), or q3-diy (20.3661%-30.4594%); "
+    "established for these three Qwen3-14B adapters only (q14-medical unmeasured until its rental runs). "
+    "Both Antidote arms are labelled by their realised edit sizes without interpolation; "
+    "one_shot_all@25% is compared between the two Antidote sizes."
 )
 
 
@@ -1207,27 +1209,18 @@ def _exact_antidote_brackets(
 
 
 @torch.no_grad()
-def select_antidote_arms(
+def _enumerate_antidote_cells(
     factors: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, float]],
     scaler_rows: Dict[Tuple[int, str, str], torch.Tensor],
     *,
-    target_p_diff: float = TARGET_P_DIFF,
-    default_alpha: float = ANTIDOTE_DEFAULT_ALPHA,
-    tol_pp: float = MATCH_TOL_PP,
-) -> dict:
-    """Deterministic Antidote matched-25% selection rule (fixed before any generation).
+    gram_refresh_interval: int = 4096,
+) -> Tuple[List[float], np.ndarray, Dict[Tuple[int, str, str], torch.Tensor]]:
+    """Exhaustively compute unrounded float64 p_diff for every non-absorbed IEEE-754 mask cell in (0, 0.5].
 
-    Does NOT assume p_diff(alpha) is monotone in alpha (pruning B and A can remove cancelling
-    terms in the product BA). Pre-sorts Wanda scores once per tensor, enumerates EVERY
-    distinct IEEE-754 float64 (k_keep_A, k_keep_B) mask cell in (0, 0.5] across all
-    constant-k_B brackets via `_exact_antidote_brackets`, and evaluates EVERY reachable cell
-    exhaustively in float64 using exact streaming Gram-matrix downdates (zero pruning slack,
-    constant per-module working memory).
-
-    Picks the global alpha* in (0, 0.5] minimizing unrounded float64 |p_diff(alpha) - target_p_diff|
-    (ties broken toward larger p_diff, then smaller alpha). Never interpolates or mixes masks,
-    and self-checks exact operational round-trip fidelity of the returned dense_ratio.
+    Uses exact streaming active-bracket Gram-matrix downdates with periodic exact Gram refresh
+    every `gram_refresh_interval` steps (must be >= 1).
     """
+    assert gram_refresh_interval >= 1, f"gram_refresh_interval must be >= 1, got {gram_refresh_interval}"
     precomputed: Dict[Tuple[int, str, str], torch.Tensor] = {}
     mod_keys = sorted(factors.keys())
     distinct_r_set = set()
@@ -1352,7 +1345,7 @@ def select_antidote_arms(
             G_A1A0 -= vals[:, None] * A0_np[:, cols].T
             A1[rows_r, cols] = 0.0
             steps_since_refresh += 1
-            if steps_since_refresh >= 4096:
+            if steps_since_refresh >= gram_refresh_interval:
                 G_A1A1 = A1 @ A1.T
                 G_A1A0 = A1 @ A0_np.T
                 steps_since_refresh = 0
@@ -1371,7 +1364,32 @@ def select_antidote_arms(
     tot_diff_cells = np.zeros(n_cells, dtype=np.float64)
     for plan in shape_plans.values():
         tot_diff_cells += plan["diff_acc"][plan["cell_pair_idx"]]
-    p_diff_cells = tot_diff_cells / denom
+    return all_cands, tot_diff_cells / denom, precomputed
+
+
+@torch.no_grad()
+def select_antidote_arms(
+    factors: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, float]],
+    scaler_rows: Dict[Tuple[int, str, str], torch.Tensor],
+    *,
+    target_p_diff: float = TARGET_P_DIFF,
+    default_alpha: float = ANTIDOTE_DEFAULT_ALPHA,
+    tol_pp: float = MATCH_TOL_PP,
+) -> dict:
+    """Deterministic Antidote matched-25% selection rule (fixed before any generation).
+
+    Does NOT assume p_diff(alpha) is monotone in alpha (pruning B and A can remove cancelling
+    terms in the product BA). Pre-sorts Wanda scores once per tensor, enumerates EVERY
+    distinct IEEE-754 float64 (k_keep_A, k_keep_B) mask cell in (0, 0.5] across all
+    constant-k_B brackets via `_exact_antidote_brackets`, and evaluates EVERY reachable cell
+    exhaustively in float64 using exact streaming Gram-matrix downdates (zero pruning slack,
+    constant per-module working memory).
+
+    Picks the global alpha* in (0, 0.5] minimizing unrounded float64 |p_diff(alpha) - target_p_diff|
+    (ties broken toward larger p_diff, then smaller alpha). Never interpolates or mixes masks,
+    and self-checks exact operational round-trip fidelity of the returned dense_ratio.
+    """
+    all_cands, p_diff_cells, precomputed = _enumerate_antidote_cells(factors, scaler_rows)
 
     # Unified unrounded float64 ranking over all exact IEEE-754 mask cells
     best_alpha: Optional[float] = None
