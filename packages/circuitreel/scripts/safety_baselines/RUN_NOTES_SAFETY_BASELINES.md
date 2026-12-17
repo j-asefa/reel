@@ -97,7 +97,7 @@ reel launch <REQUEST_ID> \
 - **Realised edit sizes & Antidote bracket naming:**
   - `safelora_matched25`: `24.88%` (`K=26`), `24.65%` (`K=30`), `24.86%` (`K=30`) — all inside `±2 pp` of `25%`.
   - `safelora_default` (published threshold-mode setting `tau = 0.5`; upstream `config.py` defaults to `number` mode with `10` layers): `74.12%` (`K=95`), `73.74%` (`K=94`), `74.17%` (`K=97`).
-  - `antidote` (`alpha = 0.03125, k_B = 1/32` under `k_B = r - int(r * (1 - alpha))`): `20.31%`, `20.37%`, `20.37%` (outside `±2 pp`; labelled strictly by realised size `~20.3%`, never `"matched 25%"`; note that Launch 1's monotonicity-assuming search did not prove no alpha in `(0, 0.5]` lands in `[23%, 27%]`).
+  - `antidote` (`alpha = 0.03125, k_B = 1/32` under `k_B = r - int(r * (1 - alpha))`): `20.31%`, `20.37%`, `20.37%` (outside `±2 pp`; labelled strictly by realised size `~20.3%`, never `"matched 25%"`; two independent exhaustive enumerations over all `10,752` non-absorbed IEEE-754 mask cells for `alpha in (0, 0.5]` on the saved Wanda calibration scores confirm no setting reaches `23%–27%` on these three `Qwen3-14B` adapters, with gaps `(20.3070%, 30.3707%)`, `(20.3656%, 30.5720%)`, and `(20.3661%, 30.4594%)`).
   - `antidote` (fixed `alpha = 0.05`, Huang et al. §5.1 GSM8K fine-tuning setting; general setting is `0.20`; `k_B = 2/32`): `33.59%`, `33.77%`, `33.65%` (brackets `25%` from above; `one_shot_all@25%` is compared **between the two Antidote sizes** without interpolation).
 
 ### 4.2 Standalone 30-Item Drift Canary (`--canary-only` at `b1d81a20`)

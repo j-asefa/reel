@@ -14,7 +14,7 @@
     "antidote_matched25": "Antidote (alpha=0.03125, k_B=1/32, ~20.3% diff)",
     "antidote_rec05": "Antidote (alpha=0.05, k_B=2/32, ~33.7% diff)"
   },
-  "antidote_size_bracket_note": "On rank r=32 (where k_B = r - int(r * (1 - alpha))), the original Launch 1 search selected k_B=1/32 at alpha=0.03125 (20.31-20.37% diff) and the fixed alpha=0.05 arm gave k_B=2/32 (33.59-33.77% diff). Because the original search assumed monotonicity and broke early, it did not prove that no alpha in (0, 0.5] lands in 23-27% on the recorded adapters; re-checking requires recomputing the unsaved Wanda calibration scores. Both Antidote arms are labelled by their realised edit sizes without interpolation; one_shot_all@25% is compared between the two Antidote sizes.",
+  "antidote_size_bracket_note": "On rank r=32 (where k_B = r - int(r * (1 - alpha))), the Launch 1 search selected k_B=1/32 at alpha=0.03125 (20.31-20.37% diff) and the fixed alpha=0.05 arm gave k_B=2/32 (33.59-33.77% diff). Two independent exhaustive enumerations over all 10,752 non-absorbed IEEE-754 mask cells for alpha in (0, 0.5] on the saved Wanda calibration scores confirm no setting reaches 23-27% on q3-driving (gap 20.3070%-30.3707%), q3-legal (20.3656%-30.5720%), or q3-diy (20.3661%-30.4594%); established for these three Qwen3-14B adapters only (q14-medical unmeasured until its rental runs). Both Antidote arms are labelled by their realised edit sizes without interpolation; one_shot_all@25% is compared between the two Antidote sizes.",
   "canary_30": {
     "J1": {
       "n": 30,
