@@ -344,6 +344,40 @@ def _setup(setup: Optional[str], packages: Optional[list], shared: bool = False)
 LINK_ABOVE = 64 * 1024 * 1024       # files this large are hard-linked into a launch's folder; smaller ones are copied
 
 
+# Wait by PID only after the worker has finished. An ordered wait can deadlock on a
+# collective, and Bash's wait -n can miss a job that exited before the first wait.
+# Each GNU timeout owns a process group. Keep the failed group for any surviving
+# descendants, but only wait for our own outstanding children (never setup jobs).
+_WAIT_FOR_WORKERS = r"""
+while (( ${#__pids[@]} )); do
+  for i in "${!__pids[@]}"; do
+    __pid=${__pids[$i]}
+    if kill -0 "$__pid" 2>/dev/null; then continue; fi
+    __rc=0
+    wait "$__pid" || __rc=$?
+    unset '__pids[i]'
+    if (( __rc != 0 )); then
+      echo "reel: worker $i exited $__rc, stopping peers" >&2
+      for __group in "$__pid" "${__pids[@]}"; do
+        kill -TERM -- "-$__group" 2>/dev/null || true
+      done
+      sleep 1
+      kill -KILL -- "-$__pid" 2>/dev/null || true
+      for __peer in "${__pids[@]}"; do
+        # A peer can still be opening its log, before timeout creates its group.
+        kill -KILL -- "-$__peer" 2>/dev/null || kill -KILL "$__peer" 2>/dev/null || true
+      done
+      for __peer in "${__pids[@]}"; do
+        wait "$__peer" || true
+      done
+      exit "$__rc"
+    fi
+  done
+  if (( ${#__pids[@]} )); then sleep 0.2; fi
+done
+""".strip()
+
+
 class _Work:
     """What the rented machine is asked to do: run a training script from its folder, or run circuitreel's probe
     over a run whose snapshots are on this machine. Everything else about a launch is the same for both."""
@@ -522,16 +556,10 @@ class _Work:
                 f"__nworkers={self.workers}",
                 "__pids=()",
                 'for ((i=0; i<__nworkers; i++)); do',
-                f'  CUDA_VISIBLE_DEVICES=$i timeout {limit_s} {w_cmd} > "$REEL_RUN_DIR/worker-${{i}}.log" 2>&1 &',
+                f'  CUDA_VISIBLE_DEVICES=$i timeout --kill-after=2s {limit_s} {w_cmd} > "$REEL_RUN_DIR/worker-${{i}}.log" 2>&1 &',
                 '  __pids+=($!)',
                 "done",
-                "__wrc=0",
-                'for ((i=0; i<__nworkers; i++)); do',
-                '  __rc=0',
-                '  wait "${__pids[$i]}" || __rc=$?',
-                '  if [ "$__rc" -ne 0 ] && [ "$__wrc" -eq 0 ]; then __wrc=$__rc; fi',
-                "done",
-                '[ "$__wrc" -eq 0 ] || exit "$__wrc"',
+                _WAIT_FOR_WORKERS,
             ]
             if self.merge_args is not None:
                 m_args = [a.replace("{workers}", str(self.workers)) for a in self.merge_args]
