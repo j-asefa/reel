@@ -74,7 +74,7 @@ REEL_ALLOW_SPEND=1 reel launch my-study-main --cloud hyperbolic --gpu H200:8 \
   --pass-env HF_TOKEN --confirm-spend \
   -- --worker '{worker}/{workers}' --out '$REEL_RUN_DIR'
 ```
-`--workers 8` launches `CUDA_VISIBLE_DEVICES=0..7` writing `$REEL_RUN_DIR/worker-0.log`..`worker-7.log`, propagates the first non-zero exit code without merging, and runs the `--merge-arg` invocation (`merge.log`) only when all workers exit 0.
+`--workers 8` launches `CUDA_VISIBLE_DEVICES=0..7` writing `$REEL_RUN_DIR/worker-0.log`..`worker-7.log`, and runs the `--merge-arg` invocation (`merge.log`) only when all workers exit 0. On the first observed worker failure, Reel sends TERM to the outstanding worker process groups, sends KILL after one second to stop any survivors, reaps the worker wrappers and returns the failure status. This also covers a higher rank failing while another rank is blocked in a collective.
 
 ## 3. Extending a running Hyperbolic rental (`reel extend`)
 

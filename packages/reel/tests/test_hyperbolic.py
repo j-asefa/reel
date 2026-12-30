@@ -1265,6 +1265,103 @@ def test_arbitrary_shell_script_with_uploads_and_pass_env_end_to_end(world, monk
     assert world["state"]["terminated"] == ["R1"]
 
 
+def test_worker_pool_cancels_blocked_peers_and_their_children(tmp_path):
+    """A high rank fails while earlier ranks are stuck, including a TERM-resistant child."""
+    import subprocess
+    import time
+
+    workdir = tmp_path / "reel_work"
+    workdir.mkdir()
+    out = tmp_path / "reel_run"
+    worker = workdir / "rank.sh"
+    worker.write_text("""set -eu
+if [[ $1 == merge ]]; then touch "$REEL_RUN_DIR/merged"; exit 0; fi
+echo "$$ $PPID" > "$REEL_RUN_DIR/rank-$1"
+if [[ $1 == 7 ]]; then
+    until [[ -f $REEL_RUN_DIR/child && -f $REEL_RUN_DIR/rank-6 ]]; do sleep .02; done
+    exit 23
+fi
+if [[ $1 == 0 ]]; then
+    (trap '' TERM; echo "$BASHPID" > "$REEL_RUN_DIR/child"; exec sleep 12) &
+    wait
+else
+    exec sleep 12
+fi
+""")
+    work = orchestrate._Work(worker, ["{worker}"], workers=8, merge_args=["merge"])
+    # A setup job is outside Reel's pool. A broad kill or wait must not touch it.
+    setup = 'export REEL_RUN_DIR=~/reel_run\nsleep 15 >/dev/null 2>&1 &\necho $! > ~/unrelated'
+    command = hyperjob.wrap_remote_job(setup, work.remote(1, "none", timeout_s=16))
+    started = time.monotonic()
+    try:
+        result = subprocess.run(["bash", "-c", command], env={**os.environ, "HOME": str(tmp_path)},
+                                capture_output=True, timeout=20)
+        assert result.returncode == 23
+        assert time.monotonic() - started < 8
+        assert (out / "DONE").read_text().strip() == "23"
+        assert "exit 23" in (out / "DRIVER_END").read_text()
+        assert not (out / "merge.log").exists() and not (out / "merged").exists()
+        os.kill(int((tmp_path / "unrelated").read_text()), 0)
+        pids = [int((out / "child").read_text())]
+        for path in out.glob("rank-*"):
+            pid, wrapper = map(int, path.read_text().split())
+            pids.append(pid)
+            with pytest.raises(ProcessLookupError):
+                os.kill(wrapper, 0)  # Each timeout was reaped.
+        # Container init can leave a killed grandchild as a zombie.
+        def alive(pid):
+            try:
+                os.kill(pid, 0)
+                return not Path("/proc").exists() or Path(f"/proc/{pid}/stat").read_text().split()[2] != "Z"
+            except (ProcessLookupError, FileNotFoundError):
+                return False
+        for _ in range(50):
+            if not any(map(alive, pids)):
+                break
+            time.sleep(.02)
+        assert not any(map(alive, pids))
+    finally:
+        if (tmp_path / "unrelated").exists():
+            try:
+                os.kill(int((tmp_path / "unrelated").read_text()), 15)
+            except ProcessLookupError:
+                pass
+
+
+def test_worker_pool_failure_before_peer_exec(tmp_path):
+    """A blocked log open precedes timeout's creation of the worker process group."""
+    import subprocess
+
+    worker = tmp_path / "exit.sh"
+    worker.write_text('kill -TERM "$$"\n')
+    os.mkfifo(tmp_path / "worker-0.log")
+    work = orchestrate._Work(worker, ["{worker}"], workers=2)
+    # Allow a broken implementation to complete too, without leaving a blocked process.
+    with subprocess.Popen(["bash", "-ec", work.remote(1, "none", timeout_s=5)], cwd=tmp_path,
+                          env={**os.environ, "REEL_RUN_DIR": str(tmp_path)}, stderr=subprocess.DEVNULL) as job:
+        try:
+            assert job.wait(timeout=6) == 143
+        finally:
+            if job.poll() is None:
+                os.close(os.open(tmp_path / "worker-0.log", os.O_RDONLY | os.O_NONBLOCK))
+
+
+@pytest.mark.parametrize("exit_code", [0, 127])
+def test_worker_pool_immediate_exits(tmp_path, exit_code):
+    """Even a very fast worker must have its actual status collected before merging."""
+    import subprocess
+
+    worker = tmp_path / "fast.sh"
+    worker.write_text('if [[ $1 == merge ]]; then echo merged; elif [[ $1 == 3 ]]; then exit "$2"; fi\n')
+    work = orchestrate._Work(worker, ["{worker}", str(exit_code)], workers=8, merge_args=["merge"])
+    result = subprocess.run(["bash", "-ec", work.remote(1, "none", timeout_s=5)], cwd=tmp_path,
+                            env={**os.environ, "REEL_RUN_DIR": str(tmp_path)}, capture_output=True, timeout=10)
+    assert result.returncode == exit_code
+    assert (tmp_path / "merge.log").exists() == (exit_code == 0)
+    if not exit_code:
+        assert (tmp_path / "merge.log").read_text().strip() == "merged"
+
+
 def test_multi_gpu_workers_and_merge_step_end_to_end(world, monkeypatch, tmp_path):
     monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
     monkeypatch.setattr(orchestrate, "GPU_CHECK", "true")
